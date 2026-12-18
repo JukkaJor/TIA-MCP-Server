@@ -257,15 +257,38 @@ internal static class PlcMetaTests
 
     private static void BlockCodeFormatChecks()
     {
-        Check((string)Invoke("ResolveBlockCodeFormat", null, "SCL") == "source", "auto SCL -> source");
+        Check((string)Invoke("ResolveBlockCodeFormat", null, "SCL") == "simatic_sd", "auto SCL -> simatic_sd");
+        Check((string)Invoke("ResolveBlockCodeFormat", null, "LAD") == "simatic_sd", "auto LAD -> simatic_sd");
+        Check((string)Invoke("ResolveBlockCodeFormat", null, "FBD") == "simatic_sd", "auto FBD -> simatic_sd");
+        Check((string)Invoke("ResolveBlockCodeFormat", "", "DB") == "simatic_sd", "auto DB -> simatic_sd");
         Check((string)Invoke("ResolveBlockCodeFormat", "auto", "STL") == "source", "auto STL -> source");
-        Check((string)Invoke("ResolveBlockCodeFormat", "", "DB") == "source", "auto DB -> source");
-        Check((string)Invoke("ResolveBlockCodeFormat", null, "LAD") == "xml", "auto LAD -> xml");
         Check((string)Invoke("ResolveBlockCodeFormat", null, "GRAPH") == "xml", "auto GRAPH -> xml");
         Check((string)Invoke("ResolveBlockCodeFormat", "xml", "SCL") == "xml", "explicit xml");
         Check((string)Invoke("ResolveBlockCodeFormat", "source", "LAD") == "source", "explicit source stays source");
         Check((string)Invoke("ResolveBlockCodeFormat", "SCL", "SCL") == "source", "'scl' is an alias of source");
-        Throws<ArgumentException>(() => Invoke("ResolveBlockCodeFormat", "simatic_sd", "SCL"), "unknown format is rejected");
+        Check((string)Invoke("ResolveBlockCodeFormat", "simatic_sd", "STL") == "simatic_sd", "explicit simatic_sd is tried alone");
+        foreach (string alias in new[] { "sd", "S7DCL", "SimaticSD", "simatic sd" })
+            Check((string)Invoke("NormalizeBlockCodeFormatRequest", alias) == "simatic_sd", "'" + alias + "' is an alias of simatic_sd");
+        Throws<ArgumentException>(() => Invoke("ResolveBlockCodeFormat", "awl", "SCL"), "unknown format is rejected");
+
+        Func<string, string, bool, bool, string> chain = (format, language, isProtected, withDependencies) =>
+            string.Join(",", (List<string>)Invoke("BlockCodeFormatChain", format, language, isProtected, withDependencies));
+        Check(chain(null, "SCL", false, false) == "simatic_sd,source,xml", "auto SCL falls back to source, then XML");
+        Check(chain(null, "LAD", false, false) == "simatic_sd,xml", "auto LAD falls back to XML");
+        Check(chain(null, "UDT", false, false) == "simatic_sd,source,xml", "auto UDT falls back to source, then XML");
+        Check(chain(null, "STL", false, false) == "source,xml", "auto STL skips SIMATIC SD");
+        Check(chain(null, "GRAPH", false, false) == "xml", "auto GRAPH is XML only");
+        Check(chain(null, "SCL", true, false) == "source,xml", "know-how protected skips SIMATIC SD");
+        Check(chain(null, "SCL", false, true) == "source,xml", "with_dependencies skips SIMATIC SD");
+        Check(chain("simatic_sd", "SCL", false, false) == "simatic_sd", "explicit simatic_sd has no fallback");
+        Check(chain("xml", "LAD", false, false) == "xml", "explicit xml has no fallback");
+        Check(Invoke("SimaticSdSkipReason", "LAD", false) == null, "LAD has no SD skip reason");
+        Check(((string)Invoke("SimaticSdSkipReason", "STL", false)).Contains("not STL"), "STL skip reason names the language");
+        Check(((string)Invoke("SimaticSdSkipReason", "SCL", true)).Contains("know-how protected"), "protected skip reason");
+        Check((string)Invoke("DescribeCodeFormat", "simatic_sd") == "SIMATIC SD (.s7dcl)", "SD format description");
+        Check((string)Invoke("StripExtension", "plc/PLC_1/blocks/Motor.s7res") == "plc/PLC_1/blocks/Motor", "export file base drops the extension");
+        Check((string)Invoke("StripExtension", "plc/PLC.1/blocks/Motor") == "plc/PLC.1/blocks/Motor", "a dot in a folder name is kept");
+        Check((string)Invoke("StripExtension", "plc/PLC_1/blocks/FB.v2.xml") == "plc/PLC_1/blocks/FB.v2", "only the last extension is dropped");
 
         Check((string)Invoke("SourceExtensionFor", "SCL") == ".scl", "SCL -> .scl");
         Check((string)Invoke("SourceExtensionFor", "STL") == ".awl", "STL -> .awl");
@@ -273,12 +296,16 @@ internal static class PlcMetaTests
         Check(Invoke("SourceExtensionFor", "LAD") == null, "LAD has no source");
         Check(Invoke("SourceExtensionFor", "FBD") == null, "FBD has no source");
         Check((string)Invoke("SourceExtensionFor", "UDT") == ".udt", "PLC data type -> .udt");
-        Check((string)Invoke("ResolveBlockCodeFormat", null, "UDT") == "source", "auto UDT -> source");
+        Check((string)Invoke("ResolveBlockCodeFormat", null, "UDT") == "simatic_sd", "auto UDT -> simatic_sd");
 
         var sourceOnly = new BlockExportResult { Name = "FB_Pump", Format = "source", Source = "FUNCTION_BLOCK", SourceFileExtension = ".scl" };
         string json = CallToolResult.Json(sourceOnly).Content[0].Text;
         Check(!json.Contains("XmlContent") && !json.Contains("ExtractedScl"), "source result leaves out XmlContent and ExtractedScl");
         Check(json.Contains("\"Source\"") && json.Contains("\"Format\": \"source\""), "source result carries Source and Format");
+        Check(!json.Contains("SourceResources"), "result without .s7res leaves out SourceResources");
+        var sdResult = new BlockExportResult { Name = "FB_Pump", Format = "simatic_sd", Source = "FUNCTION_BLOCK", SourceFileExtension = ".s7dcl", SourceResources = "texts:" };
+        string sdJson = CallToolResult.Json(sdResult).Content[0].Text;
+        Check(sdJson.Contains("\"SourceResources\": \"texts:\"") && sdJson.Contains("\".s7dcl\""), "SIMATIC SD result carries SourceResources");
     }
 
     private static void CompileChecks()
@@ -345,7 +372,18 @@ internal static class PlcMetaTests
         Check(string.Join(",", setter.InputSchema.Properties["unit"].Enum) == "ms,us", "setter unit enum");
         Check(tools.Any(tool => tool.Name == "tia_get_compile_state"), "compile state tool is registered");
         ToolDefinition code = tools.Single(tool => tool.Name == "tia_get_block_code");
-        Check(string.Join(",", code.InputSchema.Properties["format"].Enum) == "auto,source,xml", "block code format enum");
+        Check(string.Join(",", code.InputSchema.Properties["format"].Enum) == "auto,simatic_sd,source,xml", "block code format enum");
+        ToolDefinition typeCode = tools.Single(tool => tool.Name == "tia_get_plc_type");
+        Check(string.Join(",", typeCode.InputSchema.Properties["format"].Enum) == "auto,simatic_sd,source,xml", "PLC type format enum");
+        foreach (string importTool in new[] { "tia_import_block", "tia_import_plc_type" })
+        {
+            ToolDefinition import = tools.Single(tool => tool.Name == importTool);
+            Check(import.InputSchema.Properties.ContainsKey("sd_code") && import.InputSchema.Properties.ContainsKey("sd_resources") &&
+                (import.InputSchema.Required == null || !import.InputSchema.Required.Contains("sd_code")), importTool + " takes optional sd_code and sd_resources");
+        }
+        ToolDefinition exportFiles = tools.Single(tool => tool.Name == "tia_export_project_files");
+        Check(Equals(exportFiles.InputSchema.Properties["include_xml"].Default, false) && Equals(exportFiles.InputSchema.Properties["include_scl"].Default, false),
+            "project file export writes SIMATIC SD only by default");
         Check((string)code.InputSchema.Properties["format"].Default == "auto", "block code format default");
 
         // Argument errors are reported before any TIA Portal access.

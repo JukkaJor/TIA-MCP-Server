@@ -1,16 +1,24 @@
 {
   "name": "tia_import_block",
-  "description": "Import or update a PLC block from SimaticML XML, given inline (xml_content) or as a server-local .xml file (file_path, preferred for large blocks). OB attributes CyclicTime and PhaseOffset in SimaticML are microseconds on S7-1500 and S7-1200 G2 (100 ms = \u003CCyclicTime\u003E100000\u003C/CyclicTime\u003E) and milliseconds on the classic S7-1200 (100 ms = \u003CCyclicTime\u003E100\u003C/CyclicTime\u003E); the target CPU decides which. There is no \u0027PhaseShift\u0027 attribute. The XML is imported unchanged; suspicious OB settings are listed as warnings after the result text, and the cycle settings TIA stored for imported cyclic interrupt OBs are read back.",
+  "description": "Import or update a PLC block. Default format is SIMATIC SD: the .s7dcl text inline (sd_code, with the .s7res text in sd_resources if the block has multilingual texts) or a server-local .s7dcl file (file_path; a .s7res file with the same name next to it is imported with it). SimaticML is still accepted (xml_content, or a .xml file_path). SIMATIC SD covers LAD, FBD and SCL blocks and DBs; the block name comes from the text, the number from S7_BlockNumber or the next free number. An OB imported from SIMATIC SD becomes a program cycle OB with a free number (a warning and the read-back say so); import SimaticML to keep another OB type. Import a changed PLC data type (tia_import_plc_type) before the blocks that use it. TIA Portal\u0027s import messages and a partial import are reported in the result. For SimaticML: OB attributes CyclicTime and PhaseOffset are microseconds on S7-1500 and S7-1200 G2 (100 ms = \u003CCyclicTime\u003E100000\u003C/CyclicTime\u003E) and milliseconds on the classic S7-1200 (100 ms = \u003CCyclicTime\u003E100\u003C/CyclicTime\u003E); the target CPU decides which. There is no \u0027PhaseShift\u0027 attribute. The XML is imported unchanged; suspicious OB settings are listed as warnings after the result text, and the cycle settings TIA stored for imported cyclic interrupt OBs are read back.",
   "parameters": {
     "type": "object",
     "properties": {
+      "sd_code": {
+        "type": "string",
+        "description": "SIMATIC SD .s7dcl text of one block (e.g. from tia_get_block_code). Use exactly one of sd_code, xml_content or file_path."
+      },
+      "sd_resources": {
+        "type": "string",
+        "description": "Optional SIMATIC SD .s7res text (multilingual texts, YAML; SourceResources of tia_get_block_code) for sd_code."
+      },
       "xml_content": {
         "type": "string",
-        "description": "The SimaticML XML string containing the block definition. Use this or file_path, not both."
+        "description": "SimaticML XML of the block. Use exactly one of sd_code, xml_content or file_path."
       },
       "file_path": {
         "type": "string",
-        "description": "Fully qualified server-local path to a SimaticML .xml file (e.g. one written by tia_export_project_files). Use this or xml_content, not both."
+        "description": "Fully qualified server-local path to a SIMATIC SD .s7dcl file (with an optional .s7res file of the same name next to it) or a SimaticML .xml file, e.g. one written by tia_export_project_files. Use exactly one of sd_code, xml_content or file_path."
       },
       "plc_name": {
         "type": "string",

@@ -265,49 +265,98 @@ The bundled Openness assemblies cover authoring APIs, not the complete WinCC Uni
 ---
 
 ### 13. `tia_get_block_code`
-- **Description:** Reads the code of a PLC block. With `format: "auto"` (default), SCL, STL and DB blocks return the source text that TIA Portal generates (`ExternalSourceGroup.GenerateSource`) in `Source`, without SimaticML. LAD, FBD and GRAPH blocks, and blocks whose source cannot be generated (for example know-how protected blocks, or while TIA Portal is online with the PLC), return SimaticML in `XmlContent`, and `Warnings` gives the reason. When no block has the name, a PLC data type (UDT) of that name is used.
+- **Description:** Reads the code of a PLC block or PLC data type. With `format: "auto"` (default), LAD, FBD and SCL blocks (also LAD/FBD blocks with SCL networks), DBs and PLC data types return SIMATIC SD: the `.s7dcl` text (declaration and code) in `Source` with `SourceFileExtension` `".s7dcl"`, and the `.s7res` text (multilingual comments, YAML) in `SourceResources` when TIA Portal writes one (only when the project has multilingual texts). Blocks SIMATIC SD does not support (STL, GRAPH, know-how protected), or whose SD export fails, fall back to the source text TIA Portal generates (`ExternalSourceGroup.GenerateSource`: STL `.awl`, SCL `.scl`, DB `.db`, UDT `.udt`), and then to SimaticML in `XmlContent`; `Warnings` gives the reason for each fallback. When no block has the name, a PLC data type (UDT) of that name is used.
 - **Parameters:**
   | Parameter | Type | Required | Default | Description |
   | :--- | :---: | :---: | :---: | :--- |
   | `block_name` | string | **Yes** | — | Block name, or UDT name (e.g. `"FB_MixingLine"`, `"UDT_Motor"`). |
   | `plc_name` | string | No | null | Target PLC name. |
-  | `format` | string | No | `"auto"` | `"auto"`, `"source"` (fails instead of falling back to SimaticML) or `"xml"` (always SimaticML). `"scl"` is accepted as an alias of `"source"`. |
-  | `include_xml` | boolean | No | `false` | Also return SimaticML in `XmlContent` when source text is returned. A failed SimaticML export is then reported in `Warnings` instead of failing the call. |
-  | `with_dependencies` | boolean | No | `false` | Generate the source together with the blocks and types it depends on. |
-- **Result fields:** `Name`, `Number`, `BlockType`, `ProgrammingLanguage`, `Format` (`source` or `xml`), `Source`, `SourceFileExtension` (`.scl`, `.awl`, `.db` or `.udt`), `IsKnowHowProtected`, `XmlContent` (only with `format: "xml"`, `include_xml: true` or the fallback), `Warnings`, and `ExtractedScl`.
+  | `format` | string | No | `"auto"` | `"auto"` (SIMATIC SD, then generated source, then SimaticML), `"simatic_sd"`, `"source"` or `"xml"`. An explicit format returns only that format and fails instead of falling back. Aliases: `"sd"` and `"s7dcl"` for `"simatic_sd"`, `"scl"` for `"source"`. |
+  | `include_xml` | boolean | No | `false` | Also return SimaticML in `XmlContent` when SIMATIC SD or source text is returned (often 80-100 kB). A failed SimaticML export is then reported in `Warnings` instead of failing the call. |
+  | `with_dependencies` | boolean | No | `false` | Generate the source together with the blocks and types it depends on. `format: "auto"` then skips SIMATIC SD and uses generated source. |
+- **Result fields:** `Name`, `Number`, `BlockType`, `ProgrammingLanguage`, `Format` (`simatic_sd`, `source` or `xml`), `Source`, `SourceFileExtension` (`.s7dcl`, `.scl`, `.awl`, `.db` or `.udt`), `SourceResources` (`.s7res` text; SIMATIC SD only, null when TIA Portal wrote none), `IsKnowHowProtected`, `XmlContent` (only with `format: "xml"`, `include_xml: true` or the fallback), `Warnings`, and `ExtractedScl`.
 - **UDTs:** a UDT result has `BlockType` `"PlcType"`, `ProgrammingLanguage` `"UDT"` and `Number` 0.
-- **Re-import:** only the source of a single SCL block generated without `with_dependencies` can be edited and passed to `tia_import_scl_block`. STL (`.awl`) and UDT (`.udt`) source and output with dependencies cannot.
-- **Changed in v2.14.0:** before, the tool always returned `XmlContent` and an `ExtractedScl` built from the XML. Callers that read `XmlContent` must now pass `format: "xml"` or `include_xml: true`. `ExtractedScl` is deprecated: it is a copy of `Source` for SCL blocks and will be removed in a later release.
+- **OBs:** SIMATIC SD does not carry an OB's type or number. For an OB that is not a program cycle OB, `Warnings` says that importing the SD text creates a program cycle OB with a free number; use `format: "xml"` to round-trip cyclic interrupt, startup and other OB types.
+- **Re-import:** SIMATIC SD text goes back with `tia_import_block` (`sd_code`, plus `sd_resources` when `SourceResources` is set), or `tia_import_plc_type` for a PLC data type. Generated source of a single SCL block (without `with_dependencies`) goes to `tia_import_scl_block`. STL (`.awl`) and UDT (`.udt`) source and output with dependencies cannot be imported.
+- **SIMATIC SD limits (V21):** not supported for STL, GRAPH, CEM and know-how protected or write-protected blocks, tag tables and technology objects. Some block attributes are not exported (for example "Visibility in block calls", user-defined attributes), and octal display formats become hexadecimal. Projects upgraded from older versions can fail on multilingual text IDs; TIA Portal V21 Update 1 and later has a "Prepare for SIMATIC SD" command that fixes them.
+- **Changed in v2.14.0:** before, the tool always returned `XmlContent` and an `ExtractedScl` built from the XML. Callers that read `XmlContent` must now pass `format: "xml"` or `include_xml: true`. `ExtractedScl` is deprecated: it is a copy of `Source` for generated SCL source and will be removed in a later release.
 - **Response Example:**
   ```json
   {
-    "Name": "FB_MixingLine",
+    "Name": "FB_Pump",
     "Number": 10,
     "BlockType": "FB",
     "ProgrammingLanguage": "SCL",
-    "Format": "source",
-    "SourceFileExtension": ".scl",
+    "Format": "simatic_sd",
+    "SourceFileExtension": ".s7dcl",
     "IsKnowHowProtected": false,
-    "Source": "FUNCTION_BLOCK \"FB_MixingLine\"\n...\nEND_FUNCTION_BLOCK\n",
-    "ExtractedScl": "FUNCTION_BLOCK \"FB_MixingLine\"\n...\nEND_FUNCTION_BLOCK\n",
+    "Source": "{\n    S7_EditorMode := \"SCL\";\n ...\nFUNCTION_BLOCK \"FB_Pump\"\n...\nEND_FUNCTION_BLOCK\n",
+    "SourceResources": null,
     "Warnings": []
   }
   ```
+- **SIMATIC SD examples (V21 syntax, illustrative):** the safest way to write SD is to read an existing block with `tia_get_block_code`, edit that text and import it again, because TIA Portal writes exactly the spelling it accepts. Siemens' V20 documentation shows an older syntax (`S7_Optimize_Access`, `WIRE w1`, bare `Not`); V21 writes `S7_Optimized`, `wire#w1` and `Not()`. A small SCL FB:
+  ```
+  {
+      S7_EditorMode := "SCL";
+      S7_Optimized := "TRUE";
+      S7_Version := "0.1"
+  }
+  FUNCTION_BLOCK "FB_Pump"
+      VAR_INPUT
+          Start : Bool;
+          Stop : Bool;
+      END_VAR
+      VAR_OUTPUT
+          Run : Bool;
+      END_VAR
+      { S7_Language := "SCL" }
+      NETWORK
+          #Run := (#Start OR #Run) AND NOT #Stop;
+      END_NETWORK
+  END_FUNCTION_BLOCK
+  ```
+  A LAD network with a parallel contact (`wire#w1` marks the branch point in the first rung; the second rung starts at the power rail and closes into it with `END_RUNG wire#w1`):
+  ```
+  { S7_Language := "LAD" }
+  NETWORK
+      RUNG wire#powerrail
+          Contact( #Start )
+          wire#w1
+          Contact( #Enable )
+          Coil( #Run )
+      END_RUNG
+      RUNG wire#powerrail
+          Contact( #Run )
+      END_RUNG wire#w1
+  END_NETWORK
+  ```
+  Each network starts with an `S7_Language` pragma (`"LAD"`, `"FBD"` or `"SCL"`); local tags use `#`, global tags are quoted. Multilingual texts are referenced with `{ S7_MLC := "<id>" }` and live in the `.s7res` file (YAML, root `MultiLingualTexts:`, entries `- id: <id>` with one `<culture>: <text>` line per language; quote texts containing `:` or `#` with single quotes). Negation is written `Not()`. The LAD branch above follows the documented rules; check the wiring against a block exported from TIA Portal before relying on it.
 - **Not verified against a live TIA Portal:** the generated `.db`, `.awl` and `.udt` content, the fallback while online, and re-import of generated SCL.
 
 ---
 
 ### 14. `tia_import_block`
-- **Description:** Imports or updates a block from SimaticML XML (`ImportOptions.Override`; no backup is taken). The result is text.
+- **Description:** Imports or updates a block. The default format is SIMATIC SD: the `.s7dcl` text inline (`sd_code`, with the `.s7res` text in `sd_resources` when the block has multilingual texts) or a server-local `.s7dcl` file. SimaticML is still accepted (`xml_content` or a `.xml` file). Existing blocks are overwritten in place (`ImportDocumentOptions.Override` / `ImportOptions.Override`); no backup is taken. The result is text.
 - **Parameters:**
   | Parameter | Type | Required | Default | Description |
   | :--- | :---: | :---: | :---: | :--- |
-  | `xml_content` | string | One required | — | SimaticML XML string. Use this or `file_path`, not both. |
-  | `file_path` | string | One required | — | Fully qualified server-local `.xml` path (`X:\...` or UNC), at most 50 MiB, passed directly to Openness. Prefer it for large blocks, for example a file from `tia_export_project_files`. |
-  | `overwrite` | boolean | No | `true` | Overwrite existing block. |
+  | `sd_code` | string | One required | — | SIMATIC SD `.s7dcl` text of one block (for example `Source` of `tia_get_block_code`). |
+  | `sd_resources` | string | No | null | `.s7res` text (`SourceResources` of `tia_get_block_code`). Only together with `sd_code`. |
+  | `xml_content` | string | One required | — | SimaticML XML string. |
+  | `file_path` | string | One required | — | Fully qualified server-local `.s7dcl` or `.xml` path (`X:\...` or UNC), at most 50 MiB. A `.s7res` file with the same name in the same folder is imported with a `.s7dcl` file; passing the `.s7res` file itself is rejected. Prefer it for large blocks, for example a file from `tia_export_project_files`. |
+  | `overwrite` | boolean | No | `true` | Overwrite existing block. With SIMATIC SD and `false`, an existing block is not replaced and the call fails with an error saying nothing was imported. |
   | `plc_name` | string | No | null | Target PLC name. |
   | `folder` | string | No | null | Subfolder inside Program Blocks. |
-- **OB cycle settings:** The unit of `CyclicTime` and `PhaseOffset` in SimaticML depends on the target CPU: microseconds on S7-1500 and S7-1200 G2 (100 ms = `<CyclicTime>100000</CyclicTime>`) and milliseconds on the classic S7-1200 (100 ms = `<CyclicTime>100</CyclicTime>`). The CPU family comes from the order number of the target CPU. OBs have no `PhaseShift` attribute (use `PhaseOffset`), and `CyclicApplicationCycleTime` is read-only. The XML is imported unchanged. For imported cyclic interrupt OBs, the stored `CyclicTime` and `PhaseOffset` are read back on extra lines, and suspicious settings are listed under `Warnings:` (for example on S7-1500 and S7-1200 G2 `CyclicTime` below 1000 us or not a whole number of milliseconds, on the classic S7-1200 `CyclicTime` outside 1..60000 ms, a `PhaseShift` element, or `PhaseOffset` not smaller than `CyclicTime`). If the import fails, the same hints are added to the error.
+- Give exactly one of `sd_code`, `xml_content` or `file_path`. XML passed as `sd_code`, or SD text passed as `xml_content`, is rejected with a hint.
+- **SIMATIC SD import:** covers LAD, FBD and SCL blocks and DBs. The block name comes from the text, not the file name; the number comes from the `S7_BlockNumber` pragma or is the next free number. A `TYPE` declaration is refused (use `tia_import_plc_type`); import a changed PLC data type before the blocks that use it. Inline text is written to a temporary folder as UTF-8 with BOM. TIA Portal's import messages are added to the result, and a partial import says so. The result lists each imported block with number and language.
+- **OBs from SIMATIC SD:** TIA Portal creates an OB imported from SIMATIC SD as a program cycle OB with a free number. The result reads back each OB's number and `SecondaryType` and adds a warning. To keep a cyclic interrupt, startup or other OB type, import SimaticML (`tia_get_block_code` with `format: "xml"`).
+- **OB cycle settings (SimaticML):** The unit of `CyclicTime` and `PhaseOffset` in SimaticML depends on the target CPU: microseconds on S7-1500 and S7-1200 G2 (100 ms = `<CyclicTime>100000</CyclicTime>`) and milliseconds on the classic S7-1200 (100 ms = `<CyclicTime>100</CyclicTime>`). The CPU family comes from the order number of the target CPU. OBs have no `PhaseShift` attribute (use `PhaseOffset`), and `CyclicApplicationCycleTime` is read-only. The XML is imported unchanged. For imported cyclic interrupt OBs, the stored `CyclicTime` and `PhaseOffset` are read back on extra lines, and suspicious settings are listed under `Warnings:` (for example on S7-1500 and S7-1200 G2 `CyclicTime` below 1000 us or not a whole number of milliseconds, on the classic S7-1200 `CyclicTime` outside 1..60000 ms, a `PhaseShift` element, or `PhaseOffset` not smaller than `CyclicTime`). If the import fails, the same hints are added to the error.
+- **Example:**
+  ```json
+  { "sd_code": "{\n    S7_EditorMode := \"SCL\";\n    S7_Optimized := \"TRUE\"\n}\nFUNCTION_BLOCK \"FB_Pump\"\n...\nEND_FUNCTION_BLOCK\n" }
+  ```
+  or `{ "file_path": "C:\\Repo\\tia-export\\plc\\PLC_1\\blocks\\FB_Pump.s7dcl" }`.
 
 ---
 
@@ -323,6 +372,7 @@ The bundled Openness assemblies cover authoring APIs, not the complete WinCC Uni
   | `backup` | boolean | No | `true` | Export the existing same-name block as a backup before replacing it. `false` skips the backup and returns a warning; a failed import then cannot restore the old block. |
   | `compile_after_import` | boolean | No | `true` | Compile the target PLC after generation. Compilation errors do not trigger rollback. |
   | `open_after_import` | boolean | No | `false` | Open the imported block in the TIA Portal editor. |
+- **SIMATIC SD:** this tool takes SCL source text, not SIMATIC SD. Import `.s7dcl` text from `tia_get_block_code` with `tia_import_block` (`sd_code`).
 - **Order of checks:** the destination folder is resolved before anything changes. With `backup: true`, an inconsistent existing block is compiled once on its own first. If it stays inconsistent, the compile fails, or the block is know-how protected, the import fails without replacing the block; the error says whether that compile ran. Retry with `backup: false` only when losing the old block on a failed import is acceptable.
 - **Name space:** the import is refused, and nothing changes, if the block name equals the name of a technology object (case-insensitive).
 - **Encoding:** the temporary `.scl` file is written as UTF-8 with BOM, so non-ASCII text in titles and comments is kept.
@@ -351,24 +401,39 @@ The bundled Openness assemblies cover authoring APIs, not the complete WinCC Uni
 ---
 
 ### 17. `tia_get_plc_type`
-- **Description:** Exports a User Data Type (UDT) as SimaticML XML.
+- **Description:** Reads a User Data Type (UDT). Returns the same JSON object as `tia_get_block_code`: with `format: "auto"` (default) SIMATIC SD, the `.s7dcl` text in `Source` and the `.s7res` text in `SourceResources` when there is one; if the SD export fails, generated `.udt` source, then SimaticML in `XmlContent`, with the reason in `Warnings`. Edit the SD text and import it with `tia_import_plc_type`.
 - **Parameters:**
   | Parameter | Type | Required | Default | Description |
   | :--- | :---: | :---: | :---: | :--- |
   | `type_name` | string | **Yes** | — | UDT name (e.g. `"typeMotorControl"`). |
   | `plc_name` | string | No | null | Target PLC name. |
+  | `format` | string | No | `"auto"` | `"auto"`, `"simatic_sd"`, `"source"` or `"xml"`; an explicit format returns only that format. |
+  | `include_xml` | boolean | No | `false` | Also return SimaticML in `XmlContent` when SD or source text is returned. |
+- **Changed:** before, the tool returned the SimaticML XML as plain text. Read `XmlContent` with `format: "xml"` to get the old content.
+- **SD example:**
+  ```
+  TYPE "UDT_Motor" : STRUCT
+      Start : Bool;
+      Speed : Real;
+  END_STRUCT;
+  END_TYPE
+  ```
+  (Illustrative; read an existing type with `tia_get_plc_type` for the exact header TIA Portal writes.)
 
 ---
 
 ### 18. `tia_import_plc_type`
-- **Description:** Imports or replaces a User Data Type (UDT) from SimaticML XML. Importing a UDT under a new name creates a second type; use `tia_rename_plc_type` to rename.
+- **Description:** Imports or replaces a User Data Type (UDT) from SIMATIC SD (default) or SimaticML. The type is imported into the root PLC data type folder. Importing a UDT under a new name creates a second type; use `tia_rename_plc_type` to rename. Import a changed type before the blocks and DBs that use it.
 - **Parameters:**
   | Parameter | Type | Required | Default | Description |
   | :--- | :---: | :---: | :---: | :--- |
-  | `xml_content` | string | One required | — | SimaticML XML definition. Use this or `file_path`, not both. |
-  | `file_path` | string | One required | — | Fully qualified server-local `.xml` path, at most 50 MiB. |
-  | `overwrite` | boolean | No | `true` | Overwrite if type exists. |
+  | `sd_code` | string | One required | — | SIMATIC SD `.s7dcl` text with one `TYPE ... END_TYPE` declaration (for example `Source` of `tia_get_plc_type`). A block declaration is refused (use `tia_import_block`). |
+  | `sd_resources` | string | No | null | `.s7res` text for `sd_code`. |
+  | `xml_content` | string | One required | — | SimaticML XML definition. |
+  | `file_path` | string | One required | — | Fully qualified server-local `.s7dcl` (with an optional same-named `.s7res` next to it) or `.xml` path, at most 50 MiB. |
+  | `overwrite` | boolean | No | `true` | Overwrite if type exists. With SIMATIC SD and `false`, an existing type is not replaced and the call fails with an error saying nothing was imported. |
   | `plc_name` | string | No | null | Target PLC name. |
+- Give exactly one of `sd_code`, `xml_content` or `file_path`. TIA Portal's import messages and a partial import are reported in the result.
 
 ---
 
@@ -2223,22 +2288,28 @@ with FPNO-21 (GSDML-V2.45-ABB-DRIVES-20250423, DAP `FPNO_DAP_V6`, standard teleg
   restored but the IO system assignment is not; run `tia_connect_to_io_system` afterwards.
 
 ### `tia_export_project_files`
-- **Parameters:** `output_directory` (required); `plc_name`; `include_hardware`, `include_scl`, `remove_stale` (all default `true`).
+- **Parameters:** `output_directory` (required); `plc_name`; `include_hardware` (default `true`), `include_xml` (default `false`), `include_scl` (default `false`), `remove_stale` (default `true`).
 - Layout:
   ```
-  tia-export.json                      sorted file list and errors, no timestamps
-  hardware/project.aml                 CAx export of the project
-  plc/<PLC>/blocks/<group>/<name>.xml  SimaticML of every block (+ <name>.scl for SCL blocks)
-  plc/<PLC>/types/<group>/<name>.xml   PLC data types
-  plc/<PLC>/tags/<group>/<name>.xml    PLC tag tables
+  tia-export.json                        sorted file list and errors, no timestamps
+  hardware/project.aml                   CAx export of the project
+  plc/<PLC>/blocks/<group>/<name>.s7dcl  SIMATIC SD of every block (+ <name>.s7res with multilingual texts)
+  plc/<PLC>/blocks/<group>/<name>.xml    SimaticML for STL/GRAPH blocks or a failed SD export (listed in XmlFallbacks),
+                                         or for every block with include_xml
+  plc/<PLC>/blocks/<group>/<name>.scl    generated SCL source, only with include_scl
+  plc/<PLC>/types/<group>/<name>.s7dcl   PLC data types (+ .s7res; + .xml with include_xml)
+  plc/<PLC>/tags/<group>/<name>.xml      PLC tag tables (SimaticML; SIMATIC SD has no tag tables)
   plc/<PLC>/watch|force/<group>/<name>.xml
   ```
+- **Result:** besides the file counts and `Errors`, `XmlFallbacks` lists each block or type written as SimaticML instead of SIMATIC SD, as `<relative path>.xml: <reason>`; the `Message` says how many there are. `Warnings` lists exports TIA Portal reported as only partly successful; for those the SimaticML `.xml` is written next to the SIMATIC SD files. Know-how protected blocks and PLC data types are reported in `Errors`.
+- **Exact restore:** SIMATIC SD does not keep everything (an OB re-imports as a program cycle OB with a free number, some block attributes are dropped). Pass `include_xml: true` when the export must restore the project exactly; restore OBs from their `.xml`.
+- **Switching to SIMATIC SD:** the first SD export into a folder written by an earlier version removes the old block and type `.xml` files (through `remove_stale`), so expect one large Git diff. Tag, watch and force tables stay `.xml` and the hardware stays AML.
 - Deterministic: the SimaticML `DocumentInfo/Created` stamp and the AML `LastWritingDateTime` are removed, and the
   random AML element IDs are replaced by name-based GUIDs (references rewritten), so re-exporting an unchanged
   project changes no file. Normalised files still import (verified with `tia_import_block` and `tia_import_aml`).
 - Files are written only when their content changes; files of deleted objects listed in the previous
-  `tia-export.json` are removed (`remove_stale`). Inconsistent or know-how protected blocks are reported in
-  `Errors` and keep their previous file; compile first.
+  `tia-export.json` are removed (`remove_stale`). Inconsistent blocks are reported in `Errors` and keep their
+  previous file; compile first. Know-how protected blocks are reported in `Errors`.
 
 ### `tia_archive_project`
 - **Parameters:** `target_directory` (required); `file_name` (default `<project>_<yyyyMMdd_HHmm>.zap21`);

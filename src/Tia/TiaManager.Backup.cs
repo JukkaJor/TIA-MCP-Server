@@ -184,6 +184,13 @@ namespace TiaOpennessMcp.Tia
             return s.Length == 0 ? "_" : s;
         }
 
+        private static string StripExtension(string rel)
+        {
+            int slash = rel.LastIndexOf('/');
+            int dot = rel.LastIndexOf('.');
+            return dot > slash ? rel.Substring(0, dot) : rel;
+        }
+
         private static string JoinRel(params string[] parts) =>
             string.Join("/", parts.Where(p => !string.IsNullOrEmpty(p)));
 
@@ -258,7 +265,7 @@ namespace TiaOpennessMcp.Tia
             return GuidRegex.Replace(text, m => map.TryGetValue(m.Value, out var stable) ? stable : m.Value);
         }
 
-        public ProjectExportResult ExportProjectFiles(string outputDirectory, string? plcName, bool includeHardware, bool includeScl, bool removeStale)
+        public ProjectExportResult ExportProjectFiles(string outputDirectory, string? plcName, bool includeHardware, bool includeScl, bool removeStale, bool includeXml = false)
         {
             EnsureProjectOpen();
             if (string.IsNullOrWhiteSpace(outputDirectory)) throw new ArgumentException("output_directory is required.");
@@ -295,17 +302,64 @@ namespace TiaOpennessMcp.Tia
             {
                 string plcDir = JoinRel("plc", SafeFileName(plc.Name));
 
+                // SIMATIC SD (<name>.s7dcl/.s7res) where TIA supports it, otherwise SimaticML (<name>.xml), listed in XmlFallbacks.
+                // include_xml writes the SimaticML next to the SD files as well.
+                void ExportCodeFiles(string what, string name, string baseRel, string? skipReason,
+                    Func<DirectoryInfo, string, DocumentExportResult> exportSd, Action<FileInfo> exportXml)
+                {
+                    bool writeXml = includeXml;
+                    if (skipReason != null)
+                    {
+                        report.XmlFallbacks.Add($"{baseRel}.xml: {skipReason}");
+                        writeXml = true;
+                    }
+                    else
+                    {
+                        string fullBase = Path.Combine(root, baseRel);
+                        try
+                        {
+                            foreach (var file in ExportSimaticSdFiles(exportSd, name, Path.GetDirectoryName(fullBase)!, Path.GetFileName(fullBase), out string? partial))
+                            {
+                                Record(baseRel.Substring(0, baseRel.LastIndexOf('/') + 1) + file.Key, file.Value);
+                                if (partial != null && file.Key.EndsWith(".s7dcl", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    // The SD files may be incomplete; keep the SimaticML next to them.
+                                    report.Warnings.Add($"{what}: {partial}. The SimaticML {baseRel}.xml was written as well.");
+                                    writeXml = true;
+                                }
+                            }
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            report.XmlFallbacks.Add($"{baseRel}.xml: {ex.Message}");
+                            writeXml = true;
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            report.Errors.Add($"{what}: {ex.Message}");
+                            return;
+                        }
+                    }
+                    if (writeXml)
+                        Try(what, () => Record(baseRel + ".xml", ExportViaTemp(exportXml, Path.Combine(root, baseRel + ".xml"), NormalizeSimaticMl)));
+                }
+
                 void Blocks(PlcBlockGroup group, string rel)
                 {
                     foreach (PlcBlock block in group.Blocks)
                     {
                         string baseRel = JoinRel(plcDir, "blocks", rel, SafeFileName(block.Name));
                         report.Blocks++;
-                        Try($"block {block.Name}", () =>
+                        bool isProtected = (bool?)GetSafeAttributeObj(block, "IsKnowHowProtected") ?? false;
+                        if (isProtected)
                         {
-                            bool changed = ExportViaTemp(f => block.Export(f, ExportOptions.WithDefaults), Path.Combine(root, baseRel + ".xml"), NormalizeSimaticMl);
-                            Record(baseRel + ".xml", changed);
-                        });
+                            report.Errors.Add($"block {block.Name}: know-how protected blocks cannot be exported.");
+                            continue;
+                        }
+                        ExportCodeFiles($"block {block.Name}", block.Name, baseRel,
+                            SimaticSdSkipReason(block.ProgrammingLanguage.ToString(), false),
+                            (d, n) => block.ExportAsDocuments(d, n),
+                            f => block.Export(f, ExportOptions.WithDefaults));
                         if (includeScl && block.ProgrammingLanguage == ProgrammingLanguage.SCL && block is IGenerateSource gs)
                         {
                             Try($"SCL source {block.Name}", () =>
@@ -323,9 +377,18 @@ namespace TiaOpennessMcp.Tia
                 {
                     foreach (PlcType type in group.Types)
                     {
-                        string fileRel = JoinRel(plcDir, "types", rel, SafeFileName(type.Name)) + ".xml";
+                        string baseRel = JoinRel(plcDir, "types", rel, SafeFileName(type.Name));
                         report.Types++;
-                        Try($"type {type.Name}", () => Record(fileRel, ExportViaTemp(f => type.Export(f, ExportOptions.WithDefaults), Path.Combine(root, fileRel), NormalizeSimaticMl)));
+                        bool isProtected = (bool?)GetSafeAttributeObj(type, "IsKnowHowProtected") ?? false;
+                        if (isProtected)
+                        {
+                            report.Errors.Add($"type {type.Name}: know-how protected PLC data types cannot be exported.");
+                            continue;
+                        }
+                        ExportCodeFiles($"type {type.Name}", type.Name, baseRel,
+                            SimaticSdSkipReason(PlcTypeCodeLanguage, false),
+                            (d, n) => type.ExportAsDocuments(d, n),
+                            f => type.Export(f, ExportOptions.WithDefaults));
                     }
                     foreach (PlcTypeUserGroup sub in group.Groups) Types(sub, JoinRel(rel, SafeFileName(sub.Name)));
                 }
@@ -396,12 +459,16 @@ namespace TiaOpennessMcp.Tia
 
             if (removeStale)
             {
+                // Objects exported now under the same <path>/<name> (e.g. a .s7dcl that replaced a .xml, or a .s7dcl
+                // without its former .s7res) are not failures, so their other old files are removed.
+                var exportedBases = new HashSet<string>(files.Select(StripExtension), StringComparer.OrdinalIgnoreCase);
                 foreach (var rel in oldFiles.Where(f => !files.Contains(f)))
                 {
                     var full = Path.GetFullPath(Path.Combine(root, rel));
                     if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
                     // Failed exports keep their previous file instead of silently dropping it.
-                    if (report.Errors.Any(e => e.IndexOf(Path.GetFileNameWithoutExtension(rel), StringComparison.Ordinal) >= 0)) { files.Add(rel); continue; }
+                    if (!exportedBases.Contains(StripExtension(rel)) &&
+                        report.Errors.Any(e => e.IndexOf(Path.GetFileNameWithoutExtension(rel), StringComparison.Ordinal) >= 0)) { files.Add(rel); continue; }
                     if (File.Exists(full)) { File.Delete(full); report.Removed.Add(rel); }
                 }
             }
@@ -421,7 +488,9 @@ namespace TiaOpennessMcp.Tia
             report.Success = report.Errors.Count == 0;
             report.Message = report.Success
                 ? $"Exported {files.Count} files ({report.Changed} changed, {report.Unchanged} unchanged, {report.Removed.Count} removed)."
-                : $"Exported {files.Count} files with {report.Errors.Count} errors. Inconsistent or know-how protected blocks cannot be exported; compile the PLC (tia_compile) and run again.";
+                : $"Exported {files.Count} files with {report.Errors.Count} errors. Know-how protected blocks cannot be exported; for inconsistent blocks compile the PLC (tia_compile) and run again.";
+            if (report.XmlFallbacks.Count > 0)
+                report.Message += $" {report.XmlFallbacks.Count} blocks or types were written as SimaticML instead of SIMATIC SD (see XmlFallbacks).";
             return report;
         }
 
@@ -665,5 +734,9 @@ namespace TiaOpennessMcp.Tia
         public int WatchTables { get; set; }
         public List<string> Removed { get; } = new List<string>();
         public List<string> Errors { get; } = new List<string>();
+        /// <summary>Blocks and types written as SimaticML instead of SIMATIC SD, with the reason.</summary>
+        public List<string> XmlFallbacks { get; } = new List<string>();
+        /// <summary>Exports that succeeded with TIA Portal messages, e.g. a partial SIMATIC SD export.</summary>
+        public List<string> Warnings { get; } = new List<string>();
     }
 }

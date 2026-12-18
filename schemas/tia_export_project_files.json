@@ -1,6 +1,6 @@
 {
   "name": "tia_export_project_files",
-  "description": "Export the project to a folder for version control: per PLC all blocks (SimaticML .xml, plus .scl source for SCL blocks), UDTs, PLC tag tables, watch and force tables, and the hardware as AML. Layout: plc/\u003CPLC\u003E/{blocks,types,tags,watch,force}/\u003Cgroup path\u003E/\u003Cname\u003E.xml, hardware/project.aml, tia-export.json (sorted file list, no timestamps). Unchanged files are left untouched and files of deleted objects are removed (remove_stale), so Git diffs stay small. Inconsistent or know-how protected blocks are reported as errors.",
+  "description": "Export the project to a folder for version control: per PLC all blocks and PLC data types as SIMATIC SD (\u003Cname\u003E.s7dcl, plus \u003Cname\u003E.s7res when there are multilingual texts), PLC tag tables, watch and force tables (SimaticML .xml), and the hardware as AML. Blocks SIMATIC SD cannot export (STL, GRAPH, or when the SD export fails) are written as SimaticML \u003Cname\u003E.xml instead and listed in XmlFallbacks. include_xml also writes the SimaticML \u003Cname\u003E.xml of every block and PLC data type: SIMATIC SD does not keep everything (an OB re-imports as a program cycle OB with a free number; some block attributes are dropped), so use it when the export must restore exactly. Layout: plc/\u003CPLC\u003E/{blocks,types,tags,watch,force}/\u003Cgroup path\u003E/\u003Cname\u003E.\u003Cext\u003E, hardware/project.aml, tia-export.json (sorted file list, no timestamps). Unchanged files are left untouched and files of deleted objects are removed (remove_stale), so Git diffs stay small; switching an existing export from SimaticML to SIMATIC SD removes the old block and type .xml files once. Know-how protected blocks are reported as errors.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -17,10 +17,15 @@
         "description": "Also export hardware/project.aml (default: true).",
         "default": true
       },
+      "include_xml": {
+        "type": "boolean",
+        "description": "Also write the SimaticML .xml of every block and PLC data type next to its SIMATIC SD files, for an exact restore (default: false).",
+        "default": false
+      },
       "include_scl": {
         "type": "boolean",
-        "description": "Also write .scl sources for SCL blocks (default: true).",
-        "default": true
+        "description": "Also write generated .scl sources for SCL blocks (default: false; SIMATIC SD already holds the SCL code).",
+        "default": false
       },
       "remove_stale": {
         "type": "boolean",

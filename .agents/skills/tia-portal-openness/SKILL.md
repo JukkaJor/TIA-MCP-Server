@@ -2,7 +2,7 @@
 name: tia-portal-openness
 description: >-
   Interact with Siemens TIA Portal V21 and WinCC Unified HMI via the persistent Openness MCP server connector.
-  Provides workflows for checking status, inspecting devices & PLCs, managing SCL/SimaticML blocks,
+  Provides workflows for checking status, inspecting devices & PLCs, managing PLC blocks as SIMATIC SD, SCL or SimaticML,
   creating and modifying WinCC Unified screens and widgets, configuring range dynamizations, updating button scripts in-place,
   compiling PLCs and HMIs with error diagnostics, and executing Siemens TestSuite tests.
 ---
@@ -45,16 +45,28 @@ The TIA Openness MCP server operates as a persistent daemon process maintaining 
 ### Inspecting Software & Blocks
 - **`tia_list_plcs`**: Discover CPU device items and software containers.
 - **`tia_list_blocks`**: List all blocks (OB, FB, FC, DB) with programming language and compile consistency status.
-- **`tia_get_block_code`**: Read a block's code. By default (`format: "auto"`) SCL, STL and DB blocks, and PLC data types, return the source text TIA Portal generates in `Source`; LAD, FBD and GRAPH blocks return SimaticML in `XmlContent`. Pass `format: "xml"` or `include_xml: true` when you need the SimaticML. The source of one SCL block (without `with_dependencies`) can be edited and passed to `tia_import_scl_block`. `ExtractedScl` is deprecated.
+- **`tia_get_block_code`**: Read a block's code. By default (`format: "auto"`) LAD, FBD and SCL blocks, DBs and PLC data types return SIMATIC SD: the `.s7dcl` text (declaration and code) in `Source` and, when the project has multilingual texts, the `.s7res` YAML in `SourceResources`. STL, GRAPH and know-how protected blocks, or a failed SD export, fall back to generated source (`.awl`, `.scl`, `.db`, `.udt`) and then SimaticML in `XmlContent`; `Warnings` gives the reason. Pass `format: "simatic_sd"`, `"source"` or `"xml"` to get only that format, or `include_xml: true` to also get the SimaticML. `ExtractedScl` is deprecated.
+- **`tia_get_plc_type`**: Read a UDT; returns the same JSON as `tia_get_block_code` (SIMATIC SD by default).
 - **`tia_get_compile_state`**: Read-only list of block and UDT consistency and compile dates, without compiling.
 
 ### Authoring & Updating Blocks
-- **`tia_import_block`**: Import or replace block logic from SimaticML XML, inline or from a server-local file (prefer `file_path` for large blocks):
+- **SIMATIC SD workflow (default for LAD, FBD, SCL blocks, DBs and UDTs)**:
+  1. Read the block with `tia_get_block_code` (a UDT with `tia_get_plc_type`).
+  2. Edit the `.s7dcl` text in `Source`. Keep the header pragmas and the spelling TIA Portal wrote; do not write SD from scratch when a similar block exists. Siemens' V20 pages show an older syntax; V21 writes pragmas such as `S7_Optimized := "TRUE"`, LAD rungs as `RUNG wire#powerrail ... END_RUNG`, branches as `wire#w1`, and elements as `Contact( #x )`, `Coil( #y )`, `Not()`.
+  3. Import changed UDTs first with `tia_import_plc_type`, then the blocks with `tia_import_block`, passing `sd_code` and, when `SourceResources` was set, `sd_resources`:
+     ```json
+     { "sd_code": "<Source text>", "sd_resources": "<SourceResources text>" }
+     ```
+     For large blocks use `file_path` with a `.s7dcl` file (for example from `tia_export_project_files`); a `.s7res` with the same name next to it is imported with it.
+  4. Compile with `tia_compile`, then read the block back to confirm the change.
+- **SIMATIC SD limits**: no STL, GRAPH, CEM, know-how protected blocks, tag tables or technology objects. An OB imported from SD becomes a program cycle OB with a free number, so round-trip cyclic interrupt, startup and other OB types as SimaticML (`format: "xml"`, then `xml_content`). Some block attributes are not kept and octal values become hexadecimal. If an older project fails on multilingual text IDs, ask the user to run "Prepare for SIMATIC SD" (TIA Portal V21 Update 1 or later).
+- **`tia_import_block`**: Import or replace a block from SIMATIC SD (`sd_code` + `sd_resources`, or a `.s7dcl` `file_path`) or SimaticML (`xml_content`, or a `.xml` `file_path`); give exactly one of `sd_code`, `xml_content` or `file_path`. The block name comes from the text and the number from `S7_BlockNumber` or the next free number. TIA Portal's import messages and a partial import are reported. For SimaticML, for example an exact OB restore:
   ```json
-  { "file_path": "C:\\Projects\\Plant\\export\\plc\\PLC_1\\blocks\\Main.xml", "overwrite": true }
+  { "file_path": "C:\\Projects\\Plant\\export\\plc\\PLC_1\\blocks\\Cyclic interrupt.xml", "overwrite": true }
   ```
   OB `CyclicTime` and `PhaseOffset` in SimaticML are microseconds on S7-1500 and S7-1200 G2 (100 ms = `100000`) and milliseconds on the classic S7-1200 (100 ms = `100`). Read the `Warnings:` lines in the result.
-- **`tia_import_scl_block`**: Import a complete `FUNCTION`, `FUNCTION_BLOCK`, `ORGANIZATION_BLOCK`, or `DATA_BLOCK` from `scl_code` or from a UTF-8 `.scl` `file_path`. Same-name blocks are replaced as whole blocks using backup/delete/reimport; import failures attempt to restore the backup. An inconsistent existing block is compiled once first; if it stays inconsistent the import stops without changes. Pass `backup: false` only when losing the old block on a failed import is acceptable. Compilation is enabled by default, and compile errors do not roll back the imported block. The block number can change on replace; the result warns when it does.
+- **`tia_import_plc_type`**: Import or replace a UDT from SIMATIC SD (`sd_code` with a `TYPE ... END_TYPE` declaration) or SimaticML, with the same parameters as `tia_import_block`.
+- **`tia_import_scl_block`**: Import generated SCL source (not SIMATIC SD): a complete `FUNCTION`, `FUNCTION_BLOCK`, `ORGANIZATION_BLOCK`, or `DATA_BLOCK` from `scl_code` or from a UTF-8 `.scl` `file_path`. Same-name blocks are replaced as whole blocks using backup/delete/reimport; import failures attempt to restore the backup. An inconsistent existing block is compiled once first; if it stays inconsistent the import stops without changes. Pass `backup: false` only when losing the old block on a failed import is acceptable. Compilation is enabled by default, and compile errors do not roll back the imported block. The block number can change on replace; the result warns when it does.
 - **`tia_rename_block`** / **`tia_rename_plc_type`**: Rename a block or UDT in place. Do not re-import under a new name; that creates a second object.
 - **`tia_delete_block`** / **`tia_delete_plc_type`**: Delete a program block or a UDT. Users of a deleted UDT become inconsistent; compile afterwards.
 - **`tia_set_block_attribute`**: Change an OB's `CyclicTime`, `PhaseOffset` or `PriorityNumber` in place, with an explicit unit:

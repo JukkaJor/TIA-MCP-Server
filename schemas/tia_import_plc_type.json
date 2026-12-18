@@ -1,16 +1,24 @@
 {
   "name": "tia_import_plc_type",
-  "description": "Import or update a PLC User Data Type (UDT) from SimaticML XML, given inline (xml_content) or as a server-local .xml file (file_path). Importing under a new name creates a second type; use tia_rename_plc_type to rename.",
+  "description": "Import or update a PLC User Data Type (UDT). Default format is SIMATIC SD: the .s7dcl text inline (sd_code, with the .s7res text in sd_resources if it has multilingual texts) or a server-local .s7dcl file (file_path; a .s7res file with the same name next to it is imported with it). SimaticML is still accepted (xml_content, or a .xml file_path). The type is imported into the root PLC data type folder. Importing under a new name creates a second type; use tia_rename_plc_type to rename. Import a changed type before the blocks and DBs that use it.",
   "parameters": {
     "type": "object",
     "properties": {
+      "sd_code": {
+        "type": "string",
+        "description": "SIMATIC SD .s7dcl text of one PLC data type (TYPE ... END_TYPE, e.g. from tia_get_plc_type). Use exactly one of sd_code, xml_content or file_path."
+      },
+      "sd_resources": {
+        "type": "string",
+        "description": "Optional SIMATIC SD .s7res text (multilingual texts, YAML) for sd_code."
+      },
       "xml_content": {
         "type": "string",
-        "description": "The SimaticML XML string containing the UDT definition. Use this or file_path, not both."
+        "description": "SimaticML XML of the UDT. Use exactly one of sd_code, xml_content or file_path."
       },
       "file_path": {
         "type": "string",
-        "description": "Fully qualified server-local path to a SimaticML .xml file of the UDT (e.g. one written by tia_export_project_files). Use this or xml_content, not both."
+        "description": "Fully qualified server-local path to a SIMATIC SD .s7dcl file (with an optional .s7res file of the same name next to it) or a SimaticML .xml file of the UDT, e.g. one written by tia_export_project_files. Use exactly one of sd_code, xml_content or file_path."
       },
       "plc_name": {
         "type": "string",

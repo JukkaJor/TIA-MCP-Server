@@ -15,6 +15,7 @@ using Siemens.Engineering.SW.Blocks;
 using Siemens.Engineering.SW.ExternalSources;
 using Siemens.Engineering.SW.Tags;
 using Siemens.Engineering.SW.Types;
+using TiaOpennessMcp.Tools;
 
 namespace TiaOpennessMcp.Tia
 {
@@ -516,10 +517,34 @@ namespace TiaOpennessMcp.Tia
             if (targetBlock == null && targetType == null)
                 throw new ArgumentException($"No block or PLC data type named '{blockName}' was found in PLC '{plc.Name}'.");
 
+            return ExportCode(plc, targetBlock, targetType, requested, includeXml, withDependencies);
+        }
+
+        public BlockExportResult GetPlcType(string? plcName, string typeName, string? format = null, bool includeXml = false)
+        {
+            if (string.IsNullOrWhiteSpace(typeName))
+                throw new ArgumentException("type_name is required.");
+            var plc = FindPlc(plcName);
+            string requested = NormalizeBlockCodeFormatRequest(format);
+            PlcType? type = ResolveTypeForCode(plc, typeName);
+            if (type == null)
+                throw new ArgumentException($"PLC Type (UDT) '{typeName}' not found in PLC '{plc.Name}'.");
+            return ExportCode(plc, null, type, requested, includeXml, false);
+        }
+
+        // Tries the formats of BlockCodeFormatChain in order. A failing format is reported in Warnings when another
+        // one follows; the last one's error is thrown.
+        private BlockExportResult ExportCode(
+            PlcSoftware plc,
+            PlcBlock? targetBlock,
+            PlcType? targetType,
+            string requested,
+            bool includeXml,
+            bool withDependencies)
+        {
             IEngineeringObject target = targetBlock != null ? (IEngineeringObject)targetBlock : targetType!;
             string targetName = targetBlock != null ? targetBlock.Name : targetType!.Name;
             string language = targetBlock != null ? targetBlock.ProgrammingLanguage.ToString() : PlcTypeCodeLanguage;
-            string resolved = ResolveBlockCodeFormat(requested, language);
             bool isProtected = (bool?)GetSafeAttributeObj(target, "IsKnowHowProtected") ?? false;
 
             var result = new BlockExportResult
@@ -531,41 +556,75 @@ namespace TiaOpennessMcp.Tia
                 IsKnowHowProtected = isProtected
             };
 
-            if (resolved == "source")
+            List<string> chain = BlockCodeFormatChain(requested, language, isProtected, withDependencies);
+            if (requested == "auto" && chain[0] != SimaticSdFormat)
             {
-                string? sourceError = TryGenerateBlockSource(plc, target, targetName, language, isProtected, withDependencies,
-                    out string? source, out string? extension);
-                if (sourceError == null)
+                string reason = withDependencies
+                    ? "with_dependencies needs generated source"
+                    : SimaticSdSkipReason(language, isProtected) ?? "not available";
+                result.Warnings.Add($"SIMATIC SD is not used for '{targetName}': {reason}; returning {DescribeCodeFormat(chain[0])}.");
+            }
+
+            for (int i = 0; i < chain.Count; i++)
+            {
+                string attempt = chain[i];
+                string? error;
+                if (attempt == SimaticSdFormat)
                 {
-                    result.Format = "source";
-                    result.Source = source;
-                    result.SourceFileExtension = extension;
-                    if (string.Equals(language, "SCL", StringComparison.OrdinalIgnoreCase))
-                        result.ExtractedScl = source;
+                    error = TryExportSimaticSd(
+                        (directory, name) => targetBlock != null ? targetBlock.ExportAsDocuments(directory, name) : targetType!.ExportAsDocuments(directory, name),
+                        targetName,
+                        out SimaticSdDocument? document);
+                    if (error == null)
+                    {
+                        result.Format = SimaticSdFormat;
+                        result.Source = document!.Code;
+                        result.SourceFileExtension = ".s7dcl";
+                        result.SourceResources = document.Resources;
+                        if (document.Messages.Count > 0)
+                            result.Warnings.Add($"SIMATIC SD export (state {document.State}): {FormatDocumentMessages(document.Messages)}");
+                        AddObRoundTripWarning(result, targetBlock);
+                    }
                 }
-                else if (requested == "auto")
+                else if (attempt == "source")
                 {
-                    result.Warnings.Add($"Source generation failed, returning SimaticML instead: {sourceError}");
-                    resolved = "xml";
+                    error = TryGenerateBlockSource(plc, target, targetName, language, isProtected, withDependencies,
+                        out string? source, out string? extension);
+                    if (error == null)
+                    {
+                        result.Format = "source";
+                        result.Source = source;
+                        result.SourceFileExtension = extension;
+                        if (string.Equals(language, "SCL", StringComparison.OrdinalIgnoreCase))
+                            result.ExtractedScl = source;
+                    }
                 }
                 else
                 {
-                    throw new InvalidOperationException(sourceError);
+                    // SimaticML is the last resort: its exception is the call's error.
+                    result.Format = "xml";
+                    try
+                    {
+                        result.XmlContent = ExportBlockXml(targetBlock, targetType);
+                    }
+                    catch (Exception ex) when (i > 0 && !(ex is OutOfMemoryException))
+                    {
+                        throw new InvalidOperationException(
+                            $"{string.Join(" ", result.Warnings)} The SimaticML export failed as well: {ex.Message}", ex);
+                    }
+                    error = null;
                 }
-            }
-            else if (requested == "auto")
-            {
-                result.Warnings.Add($"TIA Portal generates source text only for SCL, STL and DB blocks and PLC data types; '{targetName}' is {language}, so SimaticML is returned.");
+
+                if (error == null)
+                    break;
+                if (i == chain.Count - 1)
+                    throw new InvalidOperationException(error);
+                result.Warnings.Add($"{error} Returning {DescribeCodeFormat(chain[i + 1])} instead.");
             }
 
-            if (resolved == "xml")
+            if (includeXml && result.Format != "xml")
             {
-                result.Format = "xml";
-                result.XmlContent = ExportBlockXml(targetBlock, targetType);
-            }
-            else if (includeXml)
-            {
-                // Source was already produced; a failing SimaticML export must not fail the whole call.
+                // The code was already produced; a failing SimaticML export must not fail the whole call.
                 try
                 {
                     result.XmlContent = ExportBlockXml(targetBlock, targetType);
@@ -577,6 +636,30 @@ namespace TiaOpennessMcp.Tia
             }
 
             return result;
+        }
+
+        internal static string DescribeCodeFormat(string format)
+        {
+            switch (format)
+            {
+                case SimaticSdFormat: return "SIMATIC SD (.s7dcl)";
+                case "source": return "generated source";
+                default: return "SimaticML";
+            }
+        }
+
+        // An OB from SIMATIC SD re-imports as a program cycle OB with a free number; say so for other OB types.
+        private static void AddObRoundTripWarning(BlockExportResult result, PlcBlock? block)
+        {
+            if (!(block is OB ob))
+                return;
+            string? secondaryType = null;
+            try { secondaryType = ob.SecondaryType; }
+            catch (Exception ex) when (!(ex is OutOfMemoryException)) { }
+            if (string.Equals(secondaryType, "ProgramCycle", StringComparison.OrdinalIgnoreCase))
+                return;
+            result.Warnings.Add($"OB '{ob.Name}' is OB{ob.Number} ({secondaryType ?? "unknown type"}). SIMATIC SD does not carry the OB type or number: " +
+                                "importing this text creates a program cycle OB with a free number. Use format 'xml' to keep the OB type and number in a round trip.");
         }
 
         private static string ExportBlockXml(PlcBlock? block, PlcType? type)
@@ -596,18 +679,25 @@ namespace TiaOpennessMcp.Tia
             }
         }
 
-        public string ImportBlock(string? plcName, string? xmlContent, bool overwrite = true, string? targetFolder = null, string? sourceFilePath = null)
+        public string ImportBlock(string? plcName, PlcImportDocument document, bool overwrite = true, string? targetFolder = null)
         {
-            if (sourceFilePath == null && string.IsNullOrWhiteSpace(xmlContent))
-                throw new ArgumentException("Provide exactly one of xml_content or file_path.");
-
             var plc = FindPlc(plcName);
             PlcBlockGroup targetGroup = plc.BlockGroup;
+
+            // A PLC data type is rejected before the target folder is created.
+            if (document.IsSimaticSd)
+                CheckSimaticSdBlockDeclaration(document);
 
             if (!string.IsNullOrEmpty(targetFolder))
             {
                 targetGroup = GetOrCreateBlockUserGroup(plc.BlockGroup, targetFolder!);
             }
+
+            if (document.IsSimaticSd)
+                return ImportBlockSimaticSd(plc, targetGroup, document, overwrite);
+
+            string? xmlContent = document.Code;
+            string? sourceFilePath = document.FullPath;
 
             // Inspect the XML from file_path too, so cyclic-OB warnings are not lost for file imports.
             string? xmlToInspect = xmlContent;
@@ -1188,31 +1278,14 @@ namespace TiaOpennessMcp.Tia
             }
         }
 
-        public string GetPlcType(string? plcName, string typeName)
+        public string ImportPlcType(string? plcName, PlcImportDocument document, bool overwrite = true)
         {
             var plc = FindPlc(plcName);
-            PlcType? target = FindTypeRecursive(plc.TypeGroup, typeName);
-            if (target == null)
-                throw new ArgumentException($"PLC Type (UDT) '{typeName}' not found in PLC '{plc.Name}'.");
+            if (document.IsSimaticSd)
+                return ImportTypeSimaticSd(plc, document, overwrite);
 
-            string tempFile = Path.Combine(Path.GetTempPath(), $"tia_type_{Guid.NewGuid():N}.xml");
-            try
-            {
-                target.Export(new FileInfo(tempFile), ExportOptions.WithDefaults);
-                return File.ReadAllText(tempFile);
-            }
-            finally
-            {
-                if (File.Exists(tempFile)) File.Delete(tempFile);
-            }
-        }
-
-        public string ImportPlcType(string? plcName, string? xmlContent, bool overwrite = true, string? sourceFilePath = null)
-        {
-            if (sourceFilePath == null && string.IsNullOrWhiteSpace(xmlContent))
-                throw new ArgumentException("Provide exactly one of xml_content or file_path.");
-
-            var plc = FindPlc(plcName);
+            string? xmlContent = document.Code;
+            string? sourceFilePath = document.FullPath;
             string tempFile = Path.Combine(Path.GetTempPath(), $"tia_type_import_{Guid.NewGuid():N}.xml");
             try
             {
@@ -1520,12 +1593,16 @@ namespace TiaOpennessMcp.Tia
         public string BlockType { get; set; } = "";
         public string ProgrammingLanguage { get; set; } = "";
         public bool IsKnowHowProtected { get; set; }
-        // "source" (TIA-generated source text) or "xml" (SimaticML only).
+        // "simatic_sd" (SIMATIC SD .s7dcl in Source, .s7res in SourceResources), "source" (TIA-generated source text)
+        // or "xml" (SimaticML only).
         public string Format { get; set; } = "";
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? SourceFileExtension { get; set; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? Source { get; set; }
+        // SIMATIC SD only: the .s7res file (multilingual texts, YAML); null when TIA Portal wrote none.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? SourceResources { get; set; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? XmlContent { get; set; }
         // Deprecated alias of Source for SCL blocks; kept for one release.

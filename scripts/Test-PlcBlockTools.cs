@@ -60,6 +60,7 @@ internal static class PlcBlockToolTests
         TestLookupNames();
         TestSclBackupDecision();
         TestImportSourceResolution();
+        TestImportDocumentResolution();
         TestRegistryGuards();
     }
 
@@ -263,6 +264,64 @@ internal static class PlcBlockToolTests
             "SCL read from file parses to the declared block");
     }
 
+    private static void TestImportDocumentResolution()
+    {
+        Throws<ArgumentException>(() => PlcImportDocument.Resolve(null, null, null, null),
+            "no input is rejected", "Provide exactly one of sd_code, xml_content or file_path");
+        Throws<ArgumentException>(() => PlcImportDocument.Resolve("FUNCTION \"F\"", null, "<x/>", null),
+            "two inputs are rejected", "Provide exactly one of");
+        Throws<ArgumentException>(() => PlcImportDocument.Resolve(null, "texts:", "<x/>", null),
+            "sd_resources without sd_code is rejected", "sd_resources needs sd_code");
+        Throws<ArgumentException>(() => PlcImportDocument.Resolve("﻿  <?xml version=\"1.0\"?><Document/>", null, null, null),
+            "XML in sd_code is rejected", "xml_content");
+        Throws<ArgumentException>(() => PlcImportDocument.Resolve(null, null, "FUNCTION_BLOCK \"A\"", null),
+            "SD text in xml_content is rejected", "sd_code");
+
+        PlcImportDocument sd = PlcImportDocument.Resolve("FUNCTION_BLOCK \"A\"", "texts:", "  ", "");
+        Check(sd.IsSimaticSd && sd.Code == "FUNCTION_BLOCK \"A\"" && sd.Resources == "texts:" && sd.FullPath == null,
+            "inline SD keeps code and resources; blank inputs count as absent");
+        PlcImportDocument xmlDoc = PlcImportDocument.Resolve(null, null, "<Document/>", null);
+        Check(!xmlDoc.IsSimaticSd && xmlDoc.Format == "xml" && xmlDoc.Code == "<Document/>", "inline XML resolves as xml");
+
+        string s7dcl = Path.Combine(_temporary, "FB_Sd.S7DCL");
+        File.WriteAllText(s7dcl, "FUNCTION_BLOCK \"FB_Sd\"\r\nEND_FUNCTION_BLOCK\r\n");
+        PlcImportDocument sdFile = PlcImportDocument.Resolve(null, null, null, s7dcl);
+        Check(sdFile.IsSimaticSd && string.Equals(sdFile.FullPath, Path.GetFullPath(s7dcl), StringComparison.OrdinalIgnoreCase) && sdFile.Code == null,
+            ".s7dcl file resolves as SIMATIC SD by its extension");
+        Check(PlcImportDocument.FindResourceFile(s7dcl) == null, "no .s7res next to the file");
+        string s7res = Path.ChangeExtension(s7dcl, ".s7res");
+        File.WriteAllText(s7res, "texts:");
+        Check(string.Equals(PlcImportDocument.FindResourceFile(s7dcl), s7res, StringComparison.OrdinalIgnoreCase), ".s7res next to the file is found");
+        Throws<ArgumentException>(() => PlcImportDocument.Resolve(null, null, null, s7res),
+            ".s7res as file_path is rejected", "must be the .s7dcl file");
+
+        string xmlFile = Path.Combine(_temporary, "FB_Seq.XML");
+        PlcImportDocument fromXml = PlcImportDocument.Resolve(null, null, null, xmlFile);
+        Check(fromXml.Format == "xml" && fromXml.FullPath != null, ".xml file resolves as xml");
+        Throws<ArgumentException>(() => PlcImportDocument.Resolve(null, null, null, Path.Combine(_temporary, "block.txt")),
+            "other extensions are rejected", ".s7dcl");
+
+        SimaticSdDeclaration fb = PlcImportDocument.FindDeclaration(
+            "// comment\r\n{ S7_Optimized := 'TRUE' }\r\nFUNCTION_BLOCK \"FB Ä\"\r\n{ S7_Version := '0.1' }\r\nVAR_INPUT\r\nEND_VAR\r\nEND_FUNCTION_BLOCK\r\n");
+        Check(fb != null && fb.Kind == "FUNCTION_BLOCK" && fb.Name == "FB Ä" && !fb.IsType, "quoted FUNCTION_BLOCK name is found after pragmas");
+        SimaticSdDeclaration fc = PlcImportDocument.FindDeclaration("FUNCTION Calc : Int\nBEGIN\nEND_FUNCTION");
+        Check(fc != null && fc.Kind == "FUNCTION" && fc.Name == "Calc", "unquoted FUNCTION name is found");
+        SimaticSdDeclaration ob = PlcImportDocument.FindDeclaration("  ORGANIZATION_BLOCK \"Main\"");
+        Check(ob != null && ob.IsOrganizationBlock && ob.Name == "Main", "ORGANIZATION_BLOCK is recognized");
+        SimaticSdDeclaration udt = PlcImportDocument.FindDeclaration("TYPE \"UDT_Motor\"\nSTRUCT\nEND_STRUCT;\nEND_TYPE");
+        Check(udt != null && udt.IsType && udt.Name == "UDT_Motor", "TYPE is recognized as a PLC data type");
+        SimaticSdDeclaration db = PlcImportDocument.FindDeclaration("DATA_BLOCK \"DB_Config\"");
+        Check(db != null && db.Kind == "DATA_BLOCK", "DATA_BLOCK is recognized");
+        Check(PlcImportDocument.FindDeclaration("// FUNCTION_BLOCK \"X\"\nVAR END_VAR") == null, "commented declaration is not matched");
+        Check(PlcImportDocument.FindDeclaration(null) == null, "null text has no declaration");
+        SimaticSdDeclaration lower = PlcImportDocument.FindDeclaration("function_block \"fb_lower\"\nend_function_block");
+        Check(lower != null && lower.Kind == "FUNCTION_BLOCK" && lower.Name == "fb_lower", "lowercase keywords are recognized");
+        SimaticSdDeclaration lowerType = PlcImportDocument.FindDeclaration("type \"udt_lower\"");
+        Check(lowerType != null && lowerType.IsType, "lowercase TYPE is a PLC data type");
+        SimaticSdDeclaration afterComment = PlcImportDocument.FindDeclaration("(* old:\nTYPE \"Old\"\n*)\n/* also\nFUNCTION \"F\"\n*/\nFUNCTION_BLOCK \"FB_Real\"");
+        Check(afterComment != null && afterComment.Name == "FB_Real", "keywords inside block comments are skipped");
+    }
+
     private static void TestRegistryGuards()
     {
         var registry = new ToolRegistry();
@@ -271,8 +330,13 @@ internal static class PlcBlockToolTests
 
         foreach (string tool in new[] { "tia_import_block", "tia_import_plc_type" })
         {
-            ExpectError(registry, tool, "{}", "Provide exactly one of xml_content or file_path");
+            ExpectError(registry, tool, "{}", "Provide exactly one of sd_code, xml_content or file_path");
             ExpectError(registry, tool, Json(new { xml_content = "<x/>", file_path = valid }), "Provide exactly one of");
+            ExpectError(registry, tool, Json(new { sd_code = "FUNCTION_BLOCK \"A\"", xml_content = "<x/>" }), "Provide exactly one of");
+            ExpectError(registry, tool, Json(new { sd_code = "<Document/>" }), "pass it as xml_content");
+            ExpectError(registry, tool, Json(new { xml_content = "TYPE \"T\"" }), "pass SIMATIC SD text");
+            ExpectError(registry, tool, Json(new { sd_resources = "texts:", file_path = valid }), "sd_resources needs sd_code");
+            ExpectError(registry, tool, Json(new { sd_code = "FUNCTION_BLOCK \"A\"" }), "Not attached to TIA Portal");
             ExpectError(registry, tool, Json(new { file_path = "relative.xml" }), "fully qualified");
             ExpectError(registry, tool, Json(new { file_path = Path.Combine(_temporary, "nope.xml") }), "Import file not found");
             ExpectError(registry, tool, Json(new { file_path = valid }), "Not attached to TIA Portal");

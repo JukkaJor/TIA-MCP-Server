@@ -112,9 +112,9 @@ flowchart TD
 ### 1. TIA Portal Core & PLC Engineering (31 Tools)
 - **Lifecycle & Instances**: Discover running PIDs (`tia_list_processes`), attach silently (`tia_connect`), open projects headless or with GUI (`tia_open_project`), save (`tia_save_project`), and close (`tia_close_project`).
 - **Hardware Topology**: Inspect racks, subnets, slots, CPU modules, and distributed I/O stations (`tia_list_devices`, `tia_get_device_tree`).
-- **Software Logic & Blocks**: Enumerate blocks with language and consistency state (`tia_list_blocks`), read block code (`tia_get_block_code`), import/overwrite SimaticML (`tia_import_block`), import complete SCL source (`tia_import_scl_block`), rename blocks in place (`tia_rename_block`), and delete obsolete blocks (`tia_delete_block`). SCL replacement backs up and deletes the old block before importing; failed imports attempt restoration, while compile errors are reported without rollback.
-- **Block code as source text**: `tia_get_block_code` returns the source text TIA Portal generates for SCL, STL and DB blocks and for PLC data types (`format: "auto"`, the default). LAD, FBD and GRAPH blocks, and blocks whose source cannot be generated, return SimaticML. `format: "xml"` always returns SimaticML.
-- **Large imports from files**: `tia_import_block`, `tia_import_scl_block` and `tia_import_plc_type` take either the inline text or a server-local `file_path`. `tia_import_scl_block` has a `backup` parameter: an inconsistent block is compiled once before the backup, and the import stops if it stays inconsistent.
+- **Software Logic & Blocks**: Enumerate blocks with language and consistency state (`tia_list_blocks`), read block code (`tia_get_block_code`), import/overwrite blocks from SIMATIC SD or SimaticML (`tia_import_block`), import complete SCL source (`tia_import_scl_block`), rename blocks in place (`tia_rename_block`), and delete obsolete blocks (`tia_delete_block`). SCL replacement backs up and deletes the old block before importing; failed imports attempt restoration, while compile errors are reported without rollback.
+- **Block code as SIMATIC SD text**: `tia_get_block_code` and `tia_get_plc_type` return SIMATIC SD (`.s7dcl` declaration and code, `.s7res` multilingual texts) for LAD, FBD and SCL blocks, DBs and PLC data types (`format: "auto"`, the default). STL, GRAPH and know-how protected blocks, or a failed SD export, fall back to generated source (`.awl`, `.scl`, `.db`, `.udt`) and then SimaticML, with the reason in `Warnings`. `format: "simatic_sd"`, `"source"` or `"xml"` returns only that format. `tia_import_block` and `tia_import_plc_type` import the edited text with `sd_code` (and `sd_resources`). SIMATIC SD does not keep an OB's type or number: an imported OB becomes a program cycle OB with a free number, so use `format: "xml"` to round-trip other OB types.
+- **Large imports from files**: `tia_import_block`, `tia_import_scl_block` and `tia_import_plc_type` take either the inline text or a server-local `file_path` (`.s7dcl` with an optional same-named `.s7res`, `.xml`, or `.scl` for `tia_import_scl_block`). `tia_import_scl_block` has a `backup` parameter: an inconsistent block is compiled once before the backup, and the import stops if it stays inconsistent.
 - **OB attributes**: `tia_set_block_attribute` sets `CyclicTime`, `PhaseOffset` or `PriorityNumber` of an OB in place, with an explicit unit (`ms` or `us`) and read-back. The unit follows the CPU: microseconds on S7-1500 and S7-1200 G2, milliseconds on the classic S7-1200. `tia_import_block` warns about OB cycle times in the wrong unit for the target CPU.
 - **Data Types & Tags**: Author User Data Types (`tia_list_plc_types`, `tia_import_plc_type`), rename or delete them (`tia_rename_plc_type`, `tia_delete_plc_type`), and manage tag tables (`tia_list_tag_tables`, `tia_get_tags`).
 - **Native Diagnostics**: Compile software containers via `ICompilable` and return exact error messages, line numbers, and warnings (`tia_compile`). When nothing needed compiling, the result says so (`UpToDate`, `Note`). `tia_get_compile_state` lists the consistency and compile dates of every block and data type without compiling.
@@ -242,7 +242,7 @@ runtime compiler verdict. Use runtime validation for final visual sign-off.
 - **PROFINET**: Create subnets (`tia_create_subnet`), connect interfaces (`tia_connect_to_subnet`), create the IO system on the controller (`tia_create_io_system`), assign IO devices (`tia_connect_to_io_system`), set IP address, router and PROFINET device name (`tia_set_network_node`), and review it all with `tia_list_network`.
 - **IO addresses**: `tia_get_io_addresses` returns each item's start address and length (bits) so PLC tags can be wired to modules and drive telegrams.
 - **CAx/AutomationML**: Export the project or one device as `.aml` (`tia_export_aml`) and import it back (`tia_import_aml`, preview by default, conflict option parking lot / retain / overwrite).
-- **Backup to Git**: `tia_export_project_files` writes blocks (SimaticML and SCL), UDTs, tag tables, watch/force tables and the hardware AML to a fixed folder layout. Export timestamps are removed and AML element IDs are made stable, so an unchanged project gives an unchanged folder.
+- **Backup to Git**: `tia_export_project_files` writes blocks and UDTs as SIMATIC SD (`.s7dcl`/`.s7res`; STL and GRAPH blocks as SimaticML, listed in `XmlFallbacks`), tag tables and watch/force tables as SimaticML and the hardware as AML to a fixed folder layout. `include_xml` also writes the SimaticML of every block and UDT for an exact restore. Export timestamps are removed and AML element IDs are made stable, so an unchanged project gives an unchanged folder.
 - **Archives**: `tia_archive_project` (`Project.Archive`, compressed `.zap21`) and `tia_retrieve_project` (`Projects.Retrieve`).
 - **Cross references**: `tia_export_cross_references` writes the PLC cross-reference table of blocks and tags as JSONL.
 - **Not possible through Openness V21**: installing GSD/GSDML files (do it in TIA Portal: *Options > Manage general station description files (GSD)*), Siemens Startdrive drives in CAx files, and downloading to devices (deliberately not offered).
@@ -367,7 +367,7 @@ class "type_SequenceConfig" as UDT2 <<UDT>> {
 }
 @enduml
 ```
-*The agent translates these structures directly into SimaticML XML definitions and invokes `tia_import_plc_type`.*
+*The agent translates these structures into PLC data type definitions (SIMATIC SD `TYPE ... END_TYPE` text) and invokes `tia_import_plc_type`.*
 
 ### 3. State Machines & Sequences Ingestion (Statechart Diagrams)
 To generate deterministic sequence blocks, provide a statechart defining:
@@ -408,13 +408,13 @@ stateDiagram-v2
 | 10 | `tia_get_device_tree` | Hardware | `device_name` | Inspect device slots, modules, and subnets. |
 | 11 | `tia_list_plcs` | PLC Logic | *(none)* | Summary of all PLCs and software counts. |
 | 12 | `tia_list_blocks` | PLC Logic | `plc_name`, `block_type`, `folder` | Enumerate OB, FB, FC, and DB blocks with language & status. |
-| 13 | `tia_get_block_code` | PLC Logic | `block_name`, `plc_name`, `format`, `include_xml`, `with_dependencies` | Generated source text for SCL/STL/DB blocks and UDTs; SimaticML for other languages or with `format: "xml"`. |
-| 14 | `tia_import_block` | PLC Logic | `xml_content` or `file_path`, `plc_name`, `overwrite` | Import or update block logic via SimaticML XML; warns about suspicious OB cycle settings. |
+| 13 | `tia_get_block_code` | PLC Logic | `block_name`, `plc_name`, `format`, `include_xml`, `with_dependencies` | SIMATIC SD (`.s7dcl`/`.s7res`) for LAD/FBD/SCL blocks, DBs and UDTs; falls back to generated source, then SimaticML. |
+| 14 | `tia_import_block` | PLC Logic | `sd_code` (+ `sd_resources`), `xml_content` or `file_path`, `plc_name`, `overwrite`, `folder` | Import or update a block from SIMATIC SD or SimaticML; reports TIA import messages and warns about OB type loss and suspicious OB cycle settings. |
 | 14a | `tia_import_scl_block` | PLC Logic | `scl_code` or `file_path`, `plc_name`, `folder`, `backup`, `compile_after_import`, `open_after_import` | Import a complete SCL block; replacement uses backup/delete/reimport with restore on import failure. |
 | 15 | `tia_delete_block` | PLC Logic | `block_name`, `plc_name` | Delete a PLC program block; points to `tia_delete_plc_type` for a UDT name. |
 | 16 | `tia_list_plc_types` | Data Types | `plc_name` | List all User Data Types (UDTs). |
-| 17 | `tia_get_plc_type` | Data Types | `type_name`, `plc_name` | Export UDT definition as SimaticML XML. |
-| 18 | `tia_import_plc_type` | Data Types | `xml_content` or `file_path`, `plc_name`, `overwrite` | Import or update a UDT definition. |
+| 17 | `tia_get_plc_type` | Data Types | `type_name`, `plc_name`, `format`, `include_xml` | Read a UDT; same JSON result as `tia_get_block_code` (SIMATIC SD by default). |
+| 18 | `tia_import_plc_type` | Data Types | `sd_code` (+ `sd_resources`), `xml_content` or `file_path`, `plc_name`, `overwrite` | Import or update a UDT from SIMATIC SD or SimaticML. |
 | 19 | `tia_compile` | Compilation | `plc_name` | Compile PLC software & return error diagnostic log; `UpToDate` and `Note` when nothing was compiled. |
 | 20 | `hmi_list_targets` | HMI Runtime | *(none)* | List all HMI software instances (e.g. `PC-System_1/HMI_RT_1`). |
 | 21 | `hmi_list_screens` | HMI Screen | `target_name` (opt) | List all screens with resolution and item counts. |
@@ -532,7 +532,7 @@ stateDiagram-v2
 | 133 | `tia_set_network_node` | Network | `device_name`, `ip_address`, `subnet_mask`, `router_address`, `pn_device_name` | Set IP address, router and PROFINET device name. |
 | 134 | `tia_export_aml` | Backup | `output_path`, `device_name`, `overwrite` | Export project or device hardware as AutomationML. |
 | 135 | `tia_import_aml` | Backup | `aml_path`, `conflict_option`, `dry_run` | Import hardware from AutomationML; preview by default. |
-| 136 | `tia_export_project_files` | Backup | `output_directory`, `plc_name`, `include_hardware`, `include_scl`, `remove_stale` | Deterministic export of blocks, UDTs, tags, watch tables and AML for Git. |
+| 136 | `tia_export_project_files` | Backup | `output_directory`, `plc_name`, `include_hardware`, `include_xml`, `include_scl`, `remove_stale` | Deterministic export for Git: blocks and UDTs as SIMATIC SD (SimaticML fallbacks in `XmlFallbacks`), tags, watch tables and AML. |
 | 137 | `tia_archive_project` | Backup | `target_directory`, `file_name`, `mode`, `save_first` | Archive the saved project as `.zap21`. |
 | 138 | `tia_retrieve_project` | Backup | `archive_path`, `target_directory`, `close_current` | Retrieve and open a `.zap21` archive. |
 | 139 | `tia_export_cross_references` | Backup | `output_path`, `plc_name`, `object_names`, `filter`, `include_tags` | PLC cross-reference table as JSONL. |

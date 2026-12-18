@@ -275,3 +275,22 @@ disposable project copy before relying on them:
 - #20: `tia_create_technology_object` for PID_Temp 1.1 on an S7-1200, parameter names and writes, and an SCL OB that calls it.
 - #21: `plcsim_list_instances` with standard S7-PLCSIM running and with PLCSIM Advanced V8.
 - #22: `hmi_patch_json` bind with `expectTag` on a Singlebit item; a re-bind without `readOnly` keeps `ReadOnly`.
+
+## 10. Open live checks for SIMATIC SD block and type exchange
+
+SIMATIC SD (`.s7dcl`/`.s7res`) replaced SimaticML as the default block and
+type format. It was tested offline only. Run these on a disposable project
+copy with TIA Portal V21 (Update 1 or later if the project needs "Prepare for
+SIMATIC SD"):
+
+- `tia_get_block_code` with the default format on an SCL FB, a LAD FB or FC, a global DB and a UDT: `Format` is `simatic_sd`, `SourceFileExtension` is `.s7dcl`, `Source` holds the declaration and code. In a project with two or more project languages and translated comments, `SourceResources` holds the `.s7res` YAML; in a single-language project it is null.
+- `format: "simatic_sd"`, `"source"` and `"xml"` each return only that format; the aliases `"sd"`, `"s7dcl"` and `"scl"` work; `include_xml: true` adds `XmlContent`; `with_dependencies: true` with `"auto"` returns generated source instead of SD.
+- Fallback: `tia_get_block_code` on an STL block returns `.awl` source with a `Warnings` entry naming the SD failure; on a GRAPH block it returns SimaticML. `format: "simatic_sd"` on the STL block fails instead.
+- OB warning: `tia_get_block_code` on a cyclic interrupt OB warns that SD does not carry the OB type and number. Importing that text with `tia_import_block` creates a program cycle OB with a free number; the result reads back the number and `SecondaryType` and repeats the warning. Delete the extra OB afterwards. `format: "xml"` plus `xml_content` keeps the OB type.
+- Round trip through `sd_code`: edit an SCL FB's `Source` (change one statement), import with `sd_code` (and `sd_resources` when set), compile, read it back and compare. Repeat for a LAD block (add a contact to a rung) and a DB start value. Check the result lists the block with number and language, and that an invalid edit returns TIA Portal's import messages.
+- Round trip through `file_path`: export with `tia_export_project_files`, edit a `.s7dcl` file that has a `.s7res` next to it, import it with `file_path`; the translated comments survive. Passing the `.s7res` path is rejected, as are `sd_resources` with `file_path`, `sd_code` holding XML and `xml_content` holding SD text.
+- `tia_import_plc_type` with the SD text of a changed UDT (`sd_code`), then the blocks that use it; `tia_import_block` with a `TYPE` declaration is refused and `tia_import_plc_type` with a block declaration is refused.
+- `tia_get_plc_type` returns the JSON object (`Source`, `Format`, `Warnings`) instead of raw XML; `format: "xml"` returns the XML in `XmlContent`.
+- `tia_export_project_files` into a new folder: blocks and types are `<name>.s7dcl` (plus `.s7res` where there are multilingual texts), the STL and GRAPH blocks are `.xml` and listed in `XmlFallbacks`, tag, watch and force tables are `.xml`, no `.scl` files are written. A second run changes no file. A know-how protected block is listed in `Errors`.
+- `tia_export_project_files` with `include_xml: true` writes a `.xml` next to every `.s7dcl`; check that a following run without it removes them (`remove_stale`).
+- `tia_export_project_files` into a folder written by v2.14.x: the old block and type `.xml` files are removed once and replaced by `.s7dcl`.

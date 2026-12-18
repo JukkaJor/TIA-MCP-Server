@@ -1,1 +1,37 @@
-{"name":"tia_get_plc_type","description":"Export and read the SimaticML XML definition of a PLC User Data Type (UDT).","parameters":{"additionalProperties":false,"properties":{"plc_name":{"description":"Name of the target PLC (optional, defaults to first PLC).","type":"string"},"type_name":{"description":"Name of the PLC User Data Type (UDT).","type":"string"}},"required":["type_name"],"type":"object"}}
+{
+  "name": "tia_get_plc_type",
+  "description": "Read a PLC data type (UDT). Returns the same JSON as tia_get_block_code: by default (format \u0027auto\u0027) SIMATIC SD, the .s7dcl text in Source and the .s7res text in SourceResources when there is one; if that export fails, generated .udt source, then SimaticML in XmlContent, with the reason in Warnings. format \u0027simatic_sd\u0027, \u0027source\u0027 or \u0027xml\u0027 returns only that format. Edit the SIMATIC SD text and import it with tia_import_plc_type.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "type_name": {
+        "type": "string",
+        "description": "Name of the PLC User Data Type (UDT)."
+      },
+      "plc_name": {
+        "type": "string",
+        "description": "Name of the target PLC (optional, defaults to first PLC)."
+      },
+      "format": {
+        "type": "string",
+        "description": "\u0027auto\u0027 (default): SIMATIC SD, falling back to generated .udt source and then SimaticML. \u0027simatic_sd\u0027, \u0027source\u0027 or \u0027xml\u0027: only that format.",
+        "enum": [
+          "auto",
+          "simatic_sd",
+          "source",
+          "xml"
+        ],
+        "default": "auto"
+      },
+      "include_xml": {
+        "type": "boolean",
+        "description": "Also return the SimaticML in XmlContent when SIMATIC SD or source text is returned (default false).",
+        "default": false
+      }
+    },
+    "required": [
+      "type_name"
+    ],
+    "additionalProperties": false
+  }
+}

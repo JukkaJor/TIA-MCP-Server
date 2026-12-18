@@ -284,9 +284,9 @@ try {
         throw 'tia_import_scl_block.backup must be a boolean that defaults to true.'
     }
     foreach ($importTool in @(
-        @{ Name = 'tia_import_block'; Inline = 'xml_content' },
+        @{ Name = 'tia_import_block'; Inline = 'sd_code' },
         @{ Name = 'tia_import_scl_block'; Inline = 'scl_code' },
-        @{ Name = 'tia_import_plc_type'; Inline = 'xml_content' }
+        @{ Name = 'tia_import_plc_type'; Inline = 'sd_code' }
     )) {
         $importSchema = Get-Content -LiteralPath (Join-Path $outputDirectory "$($importTool.Name).json") -Raw | ConvertFrom-Json
         $checkedImportSchema = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\schemas\$($importTool.Name).json") -Raw | ConvertFrom-Json
@@ -386,7 +386,7 @@ try {
         throw 'tia_set_block_attribute must expose the OB attribute allow-list, ms/us units and integer values.'
     }
     $blockCodeSchema = Get-Content -LiteralPath (Join-Path $outputDirectory 'tia_get_block_code.json') -Raw | ConvertFrom-Json
-    if ((@($blockCodeSchema.parameters.properties.format.enum) -join ',') -ne 'auto,source,xml' -or
+    if ((@($blockCodeSchema.parameters.properties.format.enum) -join ',') -ne 'auto,simatic_sd,source,xml' -or
         $blockCodeSchema.parameters.properties.format.default -ne 'auto' -or
         $blockCodeSchema.parameters.properties.include_xml.default -ne $false -or
         $blockCodeSchema.parameters.properties.with_dependencies.default -ne $false) {

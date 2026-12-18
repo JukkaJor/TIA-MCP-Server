@@ -10,13 +10,13 @@ using Siemens.Engineering.SW.Types;
 
 namespace TiaOpennessMcp.Tia
 {
-    // tia_get_block_code: TIA-generated source text (PlcExternalSourceSystemGroup.GenerateSource) instead of
-    // reconstructing SCL from the SimaticML token tree.
+    // tia_get_block_code / tia_get_plc_type: SIMATIC SD documents (ExportAsDocuments) by default, TIA-generated
+    // source text (PlcExternalSourceSystemGroup.GenerateSource) or SimaticML XML on request or as fallbacks.
     public partial class TiaManager
     {
-        internal static readonly string[] BlockCodeFormats = { "auto", "source", "xml" };
+        internal static readonly string[] BlockCodeFormats = { "auto", SimaticSdFormat, "source", "xml" };
 
-        // Returns "auto", "source" or "xml". "scl" is accepted as an alias of "source".
+        // Returns "auto", "simatic_sd", "source" or "xml". "sd" and "s7dcl" are aliases of "simatic_sd", "scl" of "source".
         internal static string NormalizeBlockCodeFormatRequest(string? format)
         {
             if (format == null || format.Trim().Length == 0)
@@ -25,6 +25,8 @@ namespace TiaOpennessMcp.Tia
             string value = format.Trim().ToLowerInvariant();
             if (value == "scl")
                 return "source";
+            if (value == "sd" || value == "s7dcl" || value == "simaticsd" || value == "simatic sd")
+                return SimaticSdFormat;
             if (Array.IndexOf(BlockCodeFormats, value) >= 0)
                 return value;
 
@@ -32,13 +34,28 @@ namespace TiaOpennessMcp.Tia
                 $"format '{format}' is not supported; use one of: {string.Join(", ", BlockCodeFormats)}.");
         }
 
-        // Decides what tia_get_block_code tries first: "source" or "xml".
-        internal static string ResolveBlockCodeFormat(string? requested, string programmingLanguage)
+        // The formats tia_get_block_code tries, in order. 'auto': SIMATIC SD where it is supported (not with
+        // with_dependencies, which only source generation offers), then generated source where TIA can generate it,
+        // then SimaticML. An explicit format is tried alone.
+        internal static List<string> BlockCodeFormatChain(string? requested, string programmingLanguage, bool isKnowHowProtected, bool withDependencies)
         {
             string normalized = NormalizeBlockCodeFormatRequest(requested);
             if (normalized != "auto")
-                return normalized;
-            return SourceExtensionFor(programmingLanguage) != null ? "source" : "xml";
+                return new List<string> { normalized };
+
+            var chain = new List<string>();
+            if (!withDependencies && SimaticSdSkipReason(programmingLanguage, isKnowHowProtected) == null)
+                chain.Add(SimaticSdFormat);
+            if (SourceExtensionFor(programmingLanguage) != null)
+                chain.Add("source");
+            chain.Add("xml");
+            return chain;
+        }
+
+        // The format tia_get_block_code tries first for an unprotected block without dependencies.
+        internal static string ResolveBlockCodeFormat(string? requested, string programmingLanguage)
+        {
+            return BlockCodeFormatChain(requested, programmingLanguage, false, false)[0];
         }
 
         // ProgrammingLanguage reported for a PLC data type (PlcType has no ProgrammingLanguage property).

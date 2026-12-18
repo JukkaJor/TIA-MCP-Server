@@ -205,10 +205,14 @@ namespace TiaOpennessMcp.Tools
                 });
 
             // 12. tia_get_block_code
-            Register("tia_get_block_code", "Read the code of a PLC block. By default (format 'auto') SCL, STL and DB blocks return the source text TIA Portal generates (Source, file extension .scl/.awl/.db) without SimaticML; other languages (LAD, FBD, GRAPH) and blocks whose source cannot be generated return SimaticML in XmlContent, with the reason in Warnings. " +
-                "format 'xml' always returns SimaticML; format 'source' fails instead of falling back. Source generation can fail while TIA Portal is online with the PLC. " +
-                "When no block has the name, a PLC data type (UDT) of that name is used (BlockType 'PlcType', ProgrammingLanguage 'UDT', source extension .udt). " +
-                "The source of a single SCL block (without dependencies) can be edited and passed to tia_import_scl_block. ExtractedScl is a deprecated copy of Source for SCL blocks. " +
+            Register("tia_get_block_code", "Read the code of a PLC block or PLC data type. By default (format 'auto') LAD, FBD and SCL blocks, DBs and PLC data types return SIMATIC SD: " +
+                "the .s7dcl text (declaration and code) in Source with SourceFileExtension '.s7dcl', and the .s7res text (multilingual comments, YAML) in SourceResources when TIA Portal writes one. " +
+                "Blocks SIMATIC SD does not support (STL, GRAPH, know-how protected) or whose SD export fails fall back to generated source (STL .awl; SCL .scl, DB .db, UDT .udt) and then SimaticML in XmlContent, with the reason in Warnings. " +
+                "format 'simatic_sd', 'source' or 'xml' returns only that format and fails instead of falling back. " +
+                "Edit the SIMATIC SD text and import it with tia_import_block (or tia_import_plc_type for a PLC data type); generated SCL source goes to tia_import_scl_block. " +
+                "SIMATIC SD does not carry an OB's type or number: an OB imported from it becomes a program cycle OB with a free number, so use format 'xml' to round-trip other OB types (a warning says so). " +
+                "When no block has the name, a PLC data type (UDT) of that name is used (BlockType 'PlcType', ProgrammingLanguage 'UDT'). " +
+                "Source generation and with_dependencies can fail while TIA Portal is online with the PLC. ExtractedScl is a deprecated copy of Source for generated SCL source. " +
                 "With include_xml, a failing SimaticML export is reported in Warnings instead of failing the call.",
                 schema =>
                 {
@@ -225,20 +229,21 @@ namespace TiaOpennessMcp.Tools
                     schema.Properties["format"] = new ToolProperty
                     {
                         Type = "string",
-                        Description = "'auto' (default): generated source for SCL/STL/DB blocks and PLC data types, SimaticML otherwise or when generation fails. 'source': generated source only, fails if not possible. 'xml': SimaticML only.",
-                        Enum = new List<string> { "auto", "source", "xml" },
+                        Description = "'auto' (default): SIMATIC SD where supported, otherwise generated source (SCL/STL/DB/UDT), otherwise SimaticML; each failure falls back to the next. " +
+                            "'simatic_sd': SIMATIC SD (.s7dcl/.s7res) only. 'source': generated source only. 'xml': SimaticML only.",
+                        Enum = new List<string> { "auto", "simatic_sd", "source", "xml" },
                         Default = "auto"
                     };
                     schema.Properties["include_xml"] = new ToolProperty
                     {
                         Type = "boolean",
-                        Description = "Also return the SimaticML in XmlContent when source text is returned (default false; the XML is often 80-100 kB).",
+                        Description = "Also return the SimaticML in XmlContent when SIMATIC SD or source text is returned (default false; the XML is often 80-100 kB).",
                         Default = false
                     };
                     schema.Properties["with_dependencies"] = new ToolProperty
                     {
                         Type = "boolean",
-                        Description = "Generate the source together with the blocks and types it depends on (default false). Such output holds several blocks and cannot be passed to tia_import_scl_block.",
+                        Description = "Generate source together with the blocks and types it depends on (default false; format 'auto' then uses generated source instead of SIMATIC SD). Such output holds several blocks and cannot be passed to tia_import_scl_block.",
                         Default = false
                     };
                     schema.Required = new List<string> { "block_name" };
@@ -256,20 +261,34 @@ namespace TiaOpennessMcp.Tools
                 });
 
             // 13. tia_import_block
-            Register("tia_import_block", "Import or update a PLC block from SimaticML XML, given inline (xml_content) or as a server-local .xml file (file_path, preferred for large blocks). " +
-                "OB attributes CyclicTime and PhaseOffset in SimaticML are microseconds on S7-1500 and S7-1200 G2 (100 ms = <CyclicTime>100000</CyclicTime>) and milliseconds on the classic S7-1200 (100 ms = <CyclicTime>100</CyclicTime>); the target CPU decides which. There is no 'PhaseShift' attribute. " +
+            Register("tia_import_block", "Import or update a PLC block. Default format is SIMATIC SD: the .s7dcl text inline (sd_code, with the .s7res text in sd_resources if the block has multilingual texts) " +
+                "or a server-local .s7dcl file (file_path; a .s7res file with the same name next to it is imported with it). SimaticML is still accepted (xml_content, or a .xml file_path). " +
+                "SIMATIC SD covers LAD, FBD and SCL blocks and DBs; the block name comes from the text, the number from S7_BlockNumber or the next free number. " +
+                "An OB imported from SIMATIC SD becomes a program cycle OB with a free number (a warning and the read-back say so); import SimaticML to keep another OB type. " +
+                "Import a changed PLC data type (tia_import_plc_type) before the blocks that use it. TIA Portal's import messages and a partial import are reported in the result. " +
+                "For SimaticML: OB attributes CyclicTime and PhaseOffset are microseconds on S7-1500 and S7-1200 G2 (100 ms = <CyclicTime>100000</CyclicTime>) and milliseconds on the classic S7-1200 (100 ms = <CyclicTime>100</CyclicTime>); the target CPU decides which. There is no 'PhaseShift' attribute. " +
                 "The XML is imported unchanged; suspicious OB settings are listed as warnings after the result text, and the cycle settings TIA stored for imported cyclic interrupt OBs are read back.",
                 schema =>
                 {
+                    schema.Properties["sd_code"] = new ToolProperty
+                    {
+                        Type = "string",
+                        Description = "SIMATIC SD .s7dcl text of one block (e.g. from tia_get_block_code). Use exactly one of sd_code, xml_content or file_path."
+                    };
+                    schema.Properties["sd_resources"] = new ToolProperty
+                    {
+                        Type = "string",
+                        Description = "Optional SIMATIC SD .s7res text (multilingual texts, YAML; SourceResources of tia_get_block_code) for sd_code."
+                    };
                     schema.Properties["xml_content"] = new ToolProperty
                     {
                         Type = "string",
-                        Description = "The SimaticML XML string containing the block definition. Use this or file_path, not both."
+                        Description = "SimaticML XML of the block. Use exactly one of sd_code, xml_content or file_path."
                     };
                     schema.Properties["file_path"] = new ToolProperty
                     {
                         Type = "string",
-                        Description = "Fully qualified server-local path to a SimaticML .xml file (e.g. one written by tia_export_project_files). Use this or xml_content, not both."
+                        Description = "Fully qualified server-local path to a SIMATIC SD .s7dcl file (with an optional .s7res file of the same name next to it) or a SimaticML .xml file, e.g. one written by tia_export_project_files. Use exactly one of sd_code, xml_content or file_path."
                     };
                     schema.Properties["plc_name"] = new ToolProperty
                     {
@@ -290,12 +309,13 @@ namespace TiaOpennessMcp.Tools
                 },
                 args =>
                 {
-                    PlcImportSourceResult source = PlcImportSource.Resolve(
-                        GetStringProp(args, "xml_content"), GetStringProp(args, "file_path"), "xml_content", new[] { ".xml" }, readText: false);
+                    PlcImportDocument document = PlcImportDocument.Resolve(
+                        GetStringProp(args, "sd_code"), GetStringProp(args, "sd_resources"),
+                        GetStringProp(args, "xml_content"), GetStringProp(args, "file_path"));
                     string? plc = GetStringProp(args, "plc_name");
                     bool overwrite = GetBoolProp(args, "overwrite", true);
                     string? folder = GetStringProp(args, "folder");
-                    string msg = TiaManager.Instance.ImportBlock(plc, source.Text, overwrite, folder, source.FullPath);
+                    string msg = TiaManager.Instance.ImportBlock(plc, document, overwrite, folder);
                     return CallToolResult.Text(msg);
                 });
 
@@ -400,7 +420,9 @@ namespace TiaOpennessMcp.Tools
                 });
 
             // 16. tia_get_plc_type
-            Register("tia_get_plc_type", "Export and read the SimaticML XML definition of a PLC User Data Type (UDT).",
+            Register("tia_get_plc_type", "Read a PLC data type (UDT). Returns the same JSON as tia_get_block_code: by default (format 'auto') SIMATIC SD, the .s7dcl text in Source and the .s7res text in SourceResources when there is one; " +
+                "if that export fails, generated .udt source, then SimaticML in XmlContent, with the reason in Warnings. format 'simatic_sd', 'source' or 'xml' returns only that format. " +
+                "Edit the SIMATIC SD text and import it with tia_import_plc_type.",
                 schema =>
                 {
                     schema.Properties["type_name"] = new ToolProperty
@@ -413,29 +435,55 @@ namespace TiaOpennessMcp.Tools
                         Type = "string",
                         Description = "Name of the target PLC (optional, defaults to first PLC)."
                     };
+                    schema.Properties["format"] = new ToolProperty
+                    {
+                        Type = "string",
+                        Description = "'auto' (default): SIMATIC SD, falling back to generated .udt source and then SimaticML. 'simatic_sd', 'source' or 'xml': only that format.",
+                        Enum = new List<string> { "auto", "simatic_sd", "source", "xml" },
+                        Default = "auto"
+                    };
+                    schema.Properties["include_xml"] = new ToolProperty
+                    {
+                        Type = "boolean",
+                        Description = "Also return the SimaticML in XmlContent when SIMATIC SD or source text is returned (default false).",
+                        Default = false
+                    };
                     schema.Required = new List<string> { "type_name" };
                 },
                 args =>
                 {
                     string type = GetStringProp(args, "type_name") ?? throw new ArgumentException("type_name is required.");
                     string? plc = GetStringProp(args, "plc_name");
-                    return CallToolResult.Text(TiaManager.Instance.GetPlcType(plc, type));
+                    return CallToolResult.Json(TiaManager.Instance.GetPlcType(
+                        plc, type, GetStringProp(args, "format"), GetBoolProp(args, "include_xml", false)));
                 });
 
             // 17. tia_import_plc_type
-            Register("tia_import_plc_type", "Import or update a PLC User Data Type (UDT) from SimaticML XML, given inline (xml_content) or as a server-local .xml file (file_path). " +
-                "Importing under a new name creates a second type; use tia_rename_plc_type to rename.",
+            Register("tia_import_plc_type", "Import or update a PLC User Data Type (UDT). Default format is SIMATIC SD: the .s7dcl text inline (sd_code, with the .s7res text in sd_resources if it has multilingual texts) " +
+                "or a server-local .s7dcl file (file_path; a .s7res file with the same name next to it is imported with it). SimaticML is still accepted (xml_content, or a .xml file_path). " +
+                "The type is imported into the root PLC data type folder. Importing under a new name creates a second type; use tia_rename_plc_type to rename. " +
+                "Import a changed type before the blocks and DBs that use it.",
                 schema =>
                 {
+                    schema.Properties["sd_code"] = new ToolProperty
+                    {
+                        Type = "string",
+                        Description = "SIMATIC SD .s7dcl text of one PLC data type (TYPE ... END_TYPE, e.g. from tia_get_plc_type). Use exactly one of sd_code, xml_content or file_path."
+                    };
+                    schema.Properties["sd_resources"] = new ToolProperty
+                    {
+                        Type = "string",
+                        Description = "Optional SIMATIC SD .s7res text (multilingual texts, YAML) for sd_code."
+                    };
                     schema.Properties["xml_content"] = new ToolProperty
                     {
                         Type = "string",
-                        Description = "The SimaticML XML string containing the UDT definition. Use this or file_path, not both."
+                        Description = "SimaticML XML of the UDT. Use exactly one of sd_code, xml_content or file_path."
                     };
                     schema.Properties["file_path"] = new ToolProperty
                     {
                         Type = "string",
-                        Description = "Fully qualified server-local path to a SimaticML .xml file of the UDT (e.g. one written by tia_export_project_files). Use this or xml_content, not both."
+                        Description = "Fully qualified server-local path to a SIMATIC SD .s7dcl file (with an optional .s7res file of the same name next to it) or a SimaticML .xml file of the UDT, e.g. one written by tia_export_project_files. Use exactly one of sd_code, xml_content or file_path."
                     };
                     schema.Properties["plc_name"] = new ToolProperty
                     {
@@ -451,11 +499,12 @@ namespace TiaOpennessMcp.Tools
                 },
                 args =>
                 {
-                    PlcImportSourceResult source = PlcImportSource.Resolve(
-                        GetStringProp(args, "xml_content"), GetStringProp(args, "file_path"), "xml_content", new[] { ".xml" }, readText: false);
+                    PlcImportDocument document = PlcImportDocument.Resolve(
+                        GetStringProp(args, "sd_code"), GetStringProp(args, "sd_resources"),
+                        GetStringProp(args, "xml_content"), GetStringProp(args, "file_path"));
                     string? plc = GetStringProp(args, "plc_name");
                     bool overwrite = GetBoolProp(args, "overwrite", true);
-                    string msg = TiaManager.Instance.ImportPlcType(plc, source.Text, overwrite, source.FullPath);
+                    string msg = TiaManager.Instance.ImportPlcType(plc, document, overwrite);
                     return CallToolResult.Text(msg);
                 });
 

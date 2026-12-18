@@ -1,6 +1,6 @@
 ---
 description: Universal engineering rules and behavioral invariants for Siemens TIA Portal V21 Openness, WinCC Unified, and S7-PLCSIM Advanced.
-globs: ["**/*.scl", "**/*.xml", "**/*.tat", "**/*.cs", "**/*.json", "**/*.md"]
+globs: ["**/*.scl", "**/*.s7dcl", "**/*.s7res", "**/*.xml", "**/*.tat", "**/*.cs", "**/*.json", "**/*.md"]
 ---
 
 # Siemens Automation & Engineering Guidelines

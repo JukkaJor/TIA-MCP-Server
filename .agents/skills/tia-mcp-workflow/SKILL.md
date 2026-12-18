@@ -146,7 +146,12 @@ These tools change the offline project only; never download to a device.
    bits for modules and drive telegrams; use them for PLC tags.
 5. Save with `tia_save_project` after hardware changes.
 6. **Backup**: `tia_export_project_files` into the project repository's export
-   folder gives stable files for Git; `tia_archive_project` makes a `.zap21`.
+   folder gives stable files for Git: blocks and UDTs as SIMATIC SD `.s7dcl`
+   (plus `.s7res` for multilingual texts), tag, watch and force tables as
+   SimaticML `.xml`, hardware as AML. STL and GRAPH blocks are written as
+   `.xml` and listed in `XmlFallbacks`. SIMATIC SD does not restore OB types
+   and some attributes; pass `include_xml: true` when the export must restore
+   the project exactly. `tia_archive_project` makes a `.zap21`.
    Archive before `tia_import_aml`, which runs as a preview by default and
    cannot be undone.
 7. **Cross references**: `tia_export_cross_references` writes JSONL that can be

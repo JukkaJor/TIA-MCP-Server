@@ -239,15 +239,19 @@ namespace TiaOpennessMcp.Tools
                     GetBoolProp(args, "dry_run", true))));
 
             Register("tia_export_project_files",
-                "Export the project to a folder for version control: per PLC all blocks (SimaticML .xml, plus .scl source for SCL blocks), UDTs, PLC tag tables, watch and force tables, and the hardware as AML. " +
-                "Layout: plc/<PLC>/{blocks,types,tags,watch,force}/<group path>/<name>.xml, hardware/project.aml, tia-export.json (sorted file list, no timestamps). " +
-                "Unchanged files are left untouched and files of deleted objects are removed (remove_stale), so Git diffs stay small. Inconsistent or know-how protected blocks are reported as errors.",
+                "Export the project to a folder for version control: per PLC all blocks and PLC data types as SIMATIC SD (<name>.s7dcl, plus <name>.s7res when there are multilingual texts), PLC tag tables, watch and force tables (SimaticML .xml), and the hardware as AML. " +
+                "Blocks SIMATIC SD cannot export (STL, GRAPH, or when the SD export fails) are written as SimaticML <name>.xml instead and listed in XmlFallbacks. " +
+                "include_xml also writes the SimaticML <name>.xml of every block and PLC data type: SIMATIC SD does not keep everything (an OB re-imports as a program cycle OB with a free number; some block attributes are dropped), so use it when the export must restore exactly. " +
+                "Layout: plc/<PLC>/{blocks,types,tags,watch,force}/<group path>/<name>.<ext>, hardware/project.aml, tia-export.json (sorted file list, no timestamps). " +
+                "Unchanged files are left untouched and files of deleted objects are removed (remove_stale), so Git diffs stay small; switching an existing export from SimaticML to SIMATIC SD removes the old block and type .xml files once. " +
+                "Know-how protected blocks are reported as errors.",
                 schema =>
                 {
                     schema.Properties["output_directory"] = new ToolProperty { Type = "string", Description = "Folder to export into (created if missing), e.g. the 'tia-export' folder of the project repository." };
                     schema.Properties["plc_name"] = new ToolProperty { Type = "string", Description = "Optional PLC software name; omit for all PLCs." };
                     schema.Properties["include_hardware"] = new ToolProperty { Type = "boolean", Description = "Also export hardware/project.aml (default: true).", Default = true };
-                    schema.Properties["include_scl"] = new ToolProperty { Type = "boolean", Description = "Also write .scl sources for SCL blocks (default: true).", Default = true };
+                    schema.Properties["include_xml"] = new ToolProperty { Type = "boolean", Description = "Also write the SimaticML .xml of every block and PLC data type next to its SIMATIC SD files, for an exact restore (default: false).", Default = false };
+                    schema.Properties["include_scl"] = new ToolProperty { Type = "boolean", Description = "Also write generated .scl sources for SCL blocks (default: false; SIMATIC SD already holds the SCL code).", Default = false };
                     schema.Properties["remove_stale"] = new ToolProperty { Type = "boolean", Description = "Delete files listed in the previous tia-export.json that were not exported now (default: true).", Default = true };
                     schema.Required = new List<string> { "output_directory" };
                 },
@@ -257,8 +261,9 @@ namespace TiaOpennessMcp.Tools
                         GetStringProp(args, "output_directory") ?? throw new ArgumentException("output_directory is required."),
                         GetStringProp(args, "plc_name"),
                         GetBoolProp(args, "include_hardware", true),
-                        GetBoolProp(args, "include_scl", true),
-                        GetBoolProp(args, "remove_stale", true));
+                        GetBoolProp(args, "include_scl", false),
+                        GetBoolProp(args, "remove_stale", true),
+                        GetBoolProp(args, "include_xml", false));
                     return CallToolResult.Json(result, isError: !result.Success);
                 });
 
