@@ -92,7 +92,7 @@ namespace TiaOpennessMcp.Protocol
         public string Name { get; set; } = "tia-portal-openness-v21";
 
         [JsonPropertyName("version")]
-        public string Version { get; set; } = "2.14.1";
+        public string Version { get; set; } = "2.15.0";
     }
 
     public class ToolDefinition

@@ -4,7 +4,7 @@
 [![Simulation](https://img.shields.io/badge/Simulation-S7--PLCSIM%20Advanced%20V8.0-008080.svg)](https://support.industry.siemens.com)
 [![Protocol](https://img.shields.io/badge/MCP-2024--11--05-blue.svg)](https://modelcontextprotocol.io)
 [![Runtime](https://img.shields.io/badge/.NET%20Framework-4.8%20x64-512BD4.svg)](https://dotnet.microsoft.com)
-[![Version](https://img.shields.io/badge/Version-v2.14.1-blue.svg)](#version-history--bug-fixes)
+[![Version](https://img.shields.io/badge/Version-v2.15.0-blue.svg)](#version-history--bug-fixes)
 [![Tools](https://img.shields.io/badge/Tools-154%20Registered-brightgreen.svg)](#complete-tools-reference-dictionary-154-tools)
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 
@@ -913,6 +913,16 @@ This repository includes 3 turnkey agent skills located in `.agents/skills/`:
 ---
 
 ## Version History & Bug Fixes
+
+### [v2.15.0] - 2026-12-18
+* SIMATIC SD (`.s7dcl`, with `.s7res` for multilingual texts) is the default block and type format. `tia_get_block_code` and `tia_get_plc_type` return SD with `format: "auto"` and fall back to generated source, then SimaticML (STL and GRAPH blocks); `format` `"simatic_sd"`, `"source"` or `"xml"` returns only that format, and `include_xml: true` adds SimaticML in `XmlContent`.
+* `tia_import_block` and `tia_import_plc_type` take SD text in `sd_code` (and `sd_resources`) or an `.s7dcl` `file_path`; `xml_content` and `.xml` files still work. SD does not carry an OB's type or number: an OB imported from SD becomes a program cycle OB with a free number, and the result warns about it. Use `format: "xml"` to round-trip other OB types.
+* `tia_export_project_files` writes blocks and types as `.s7dcl`/`.s7res` and lists SimaticML fallbacks in `XmlFallbacks`; `include_xml` (default `false`) adds SimaticML next to them, and `include_scl` now defaults to `false`. A folder written by v2.14.x has its old block and type `.xml` files replaced once.
+* Breaking: `tia_get_plc_type` returns the same JSON object as `tia_get_block_code` instead of plain SimaticML text (`format: "xml"` puts the XML in `XmlContent`).
+* #23: `hmi_import_json` no longer creates screen items without a layer. TIA Portal V21 gives no layer to items created in the same transaction as their screen or together with a new `HmiAlarmIndicator`; such items are not shown on the panel, and selecting one crashes the screen editor. The import now commits new screens first (and deletes them again if the main transaction fails) and creates new alarm indicators afterwards, one per commit, so an import that creates screens or alarm indicators is no longer a single transaction.
+* #23: Added `hmi_check_item_layers`: lists screen items without a layer by reading the saved project file (`System\PEData.plf`) offline, without changing anything. The file format is undocumented; the reader was derived from TIA Portal V21 projects and reports `Reliable: false` when it cannot classify every item. Its `Note` gives the repair steps, which recreate items.
+* The SIMATIC SD changes were tested offline only. The layer fix and `hmi_check_item_layers` were also checked against TIA Portal V21 on project copies; `hmi_check_item_layers` on a project open in TIA Portal and the repair steps were not run live.
+* Updated the reported MCP server version and assembly metadata to v2.15.0.
 
 ### [v2.14.1] - 2026-11-30
 * #14: OB `CyclicTime` and `PhaseOffset` now use the unit of the target CPU. Openness stores them in milliseconds on the classic S7-1200 and in microseconds on S7-1500 and S7-1200 G2; 2.14.0 assumed microseconds everywhere, so on S7-1200 `tia_set_block_attribute` wrote 100000 for 100 ms and TIA rejected it. The CPU family is read from the CPU's order number (the generation digit tells classic S7-1200 from G2). `tia_set_block_attribute` converts `ms`/`us` to that unit and refuses time values when the family cannot be determined; `tia_import_block` warnings and read-back and `tia_get_block_attributes` (`Unit`, `ValueMs`) use the same unit.
