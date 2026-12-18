@@ -4,7 +4,9 @@ param(
     [int]$TiaProcessId,
     [string]$TargetName,
     [switch]$AllowRollbackTests,
-    [switch]$AllowLibraryTests
+    [switch]$AllowLibraryTests,
+    # Commits a scratch screen and deletes it again (the project is not saved): checks that imported items get a layer.
+    [switch]$AllowLayerTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +15,9 @@ if ($AllowRollbackTests -and (-not $TiaProcessId -or -not $TargetName)) {
 }
 if ($TiaProcessId -and -not $AllowRollbackTests) {
     throw 'Live tests require -AllowRollbackTests (temporary objects, never committed or saved).'
+}
+if ($AllowLayerTests -and -not $AllowRollbackTests) {
+    throw 'Layer tests require -AllowRollbackTests and explicit live project selection.'
 }
 if ($AllowLibraryTests -and -not $AllowRollbackTests) {
     throw 'Library tests require -AllowRollbackTests and explicit live project selection.'
@@ -36,7 +41,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Test harness compilation failed: $LASTEXITCODE" }
     Copy-Item -LiteralPath ($ExecutablePath + '.config') -Destination ($testExe + '.config')
     $testArgs = @($binaryDirectory, $ApiDirectory)
-    if ($AllowRollbackTests) { $testArgs += @("$TiaProcessId", $TargetName, "$AllowLibraryTests") }
+    if ($AllowRollbackTests) { $testArgs += @("$TiaProcessId", $TargetName, "$AllowLibraryTests", "$AllowLayerTests") }
     & $testExe @testArgs
     if ($LASTEXITCODE -ne 0) { throw "HMI JSON regression tests failed: $LASTEXITCODE" }
 }

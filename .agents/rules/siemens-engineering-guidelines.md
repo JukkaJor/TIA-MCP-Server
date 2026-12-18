@@ -37,6 +37,7 @@ These rules define the required behavioral guardrails, API constraints, and engi
   - Tags: `Tags.SysFct.InvertBitInTag()`, `Tags.SysFct.SetTagValue()`, `Tags.SysFct.LinearScaling()`
   - Navigation: `HMIRuntime.UI.SysFct.ChangeScreen("ScreenName", "~")` (parameter 2 must always be `"~"`).
   - Popups: `HMIRuntime.UI.SysFct.OpenScreenInPopup()` / `ClosePopup()`.
+- **Items Without a Layer (issue #23)**: After an HMI JSON import, and before editing a screen whose items were created by older imports, run `hmi_check_item_layers`. It reads the saved project file offline and changes nothing; save first. Items without a layer are not shown on the panel and crash the TIA V21 screen editor when selected. Act only on `Reliable: true`. The repair (back up, export with `hmi_export_json`, dry-run import, delete the items with `hmi_delete_screen_items`, import with `hmi_import_json`, save, check again; see the tool's `Note`) recreates items and needs the user's approval.
 - **Text Lists**: Create text lists at device level (`hmi_create_text_list`) with explicit integer or range mappings.
 - **Connections**: Link HMI to PLC via `hmi_create_connection` with station references.
 

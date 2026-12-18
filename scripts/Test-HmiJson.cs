@@ -253,7 +253,8 @@ class HmiJsonTests
         Check(!(bool)Invoke("SameLibraryInventory", inventory, empty), "missing library definition rejected");
         ItemPropertyPathTests();
         if (args.Length > 2)
-            Live(int.Parse(args[2]), args[3], args.Length > 4 && bool.Parse(args[4]));
+            Live(int.Parse(args[2]), args[3], args.Length > 4 && bool.Parse(args[4]),
+                args.Length > 5 && bool.Parse(args[5]));
         Console.WriteLine("PASS: " + checks + " HMI JSON regression checks.");
     }
 
@@ -676,7 +677,7 @@ class HmiJsonTests
             "dry-run description gives explicit bind flags as JSON booleans");
     }
 
-    static void Live(int pid, string target, bool libraryTests)
+    static void Live(int pid, string target, bool libraryTests, bool layerTests)
     {
         var manager = TiaManager.Instance;
         var connected = manager.Connect(pid);
@@ -819,8 +820,88 @@ class HmiJsonTests
             }
             Check(hmi.Screens.Count == screenCount && hmi.Screens.Find(name) == null, "temporary screen rolled back");
             Check(hmi.Tags.All(t => !t.Name.StartsWith("__JsonTag_", StringComparison.Ordinal)), "temporary tags rolled back");
+            if (layerTests) LayerTests(manager, portal, hmi, target);
         }
         finally { manager.Disconnect(); }
+    }
+
+    // Issue #23: items created by hmi_import_json must get a layer. Openness cannot read layers, but TIA puts an
+    // item that gets a layer at the end of its layer, before the first item without one. A probe created after
+    // the import therefore lands after the imported items only when they have a layer. This test commits a
+    // scratch screen and deletes it again at the end.
+    static void LayerTests(TiaManager manager, TiaPortal portal, Siemens.Engineering.HmiUnified.HmiSoftware hmi, string target)
+    {
+        string screen = "__JsonLayer_" + Guid.NewGuid().ToString("N").Substring(0, 12);
+        string directory = Path.Combine(Path.GetTempPath(), "tia-layer-tests-" + Guid.NewGuid().ToString("N"));
+        Func<List<string>> order = () => hmi.Screens.Find(screen).ScreenItems.Select(i => i.Name).ToList();
+        Action<string> probe = probeName =>
+        {
+            using (var access = portal.ExclusiveAccess("HMI JSON layer probe"))
+            using (var transaction = access.Transaction(manager.CurrentProject, "HMI JSON layer probe"))
+            {
+                hmi.Screens.Find(screen).ScreenItems.Create<HmiButton>(probeName);
+                transaction.CommitOnDispose();
+            }
+        };
+        try
+        {
+            WriteLayerImport(directory, screen, new[] { "R1", "R2" });
+            ImportForLayerTest(manager, directory, target);
+            probe("P1");
+            Check(string.Join(",", order()) == "R1,R2,P1",
+                "items imported with a new screen get a layer (order: " + string.Join(",", order()) + ")");
+            // A1 is a new alarm indicator: TIA puts it on the top layer, and the import creates it in a commit of
+            // its own so that R3 and R4 still get a layer.
+            WriteLayerImport(directory, screen, new[] { "R1", "R2", "R3", "A1", "R4" });
+            ImportForLayerTest(manager, directory, target);
+            probe("P2");
+            List<string> names = order();
+            Check(names.Contains("A1") && names.IndexOf("R3") < names.IndexOf("R4") && names.IndexOf("R4") < names.IndexOf("P2") &&
+                names.IndexOf("P2") == names.Count - 1 - (names.IndexOf("A1") > names.IndexOf("P2") ? 1 : 0),
+                "items imported onto an existing screen get a layer (order: " + string.Join(",", names) + ")");
+        }
+        finally
+        {
+            using (var access = portal.ExclusiveAccess("HMI JSON layer test cleanup"))
+            using (var transaction = access.Transaction(manager.CurrentProject, "HMI JSON layer test cleanup"))
+            {
+                HmiScreen leftover = hmi.Screens.Find(screen);
+                if (leftover != null) leftover.Delete();
+                transaction.CommitOnDispose();
+            }
+            Directory.Delete(directory, true);
+        }
+        Check(hmi.Screens.Find(screen) == null, "layer test screen removed");
+    }
+
+    static void WriteLayerImport(string directory, string screen, string[] items)
+    {
+        Directory.CreateDirectory(Path.Combine(directory, "screens"));
+        Directory.CreateDirectory(Path.Combine(directory, "alarms"));
+        File.WriteAllText(Path.Combine(directory, "manifest.json"),
+            "{\"format\":\"tia-mcp-hmi/1\",\"languages\":[],\"screenFiles\":[{\"name\":\"" + screen +
+            "\",\"path\":\"screens/layer.json\"}],\"tagFiles\":[],\"discreteAlarmFile\":\"alarms/discrete.json\",\"compact\":false}");
+        File.WriteAllText(Path.Combine(directory, "alarms", "discrete.json"),
+            "{\"format\":\"tia-mcp-hmi/1\",\"discreteAlarms\":[]}");
+        File.WriteAllText(Path.Combine(directory, "screens", "layer.json"),
+            "{\"format\":\"tia-mcp-hmi/1\",\"name\":\"" + screen + "\",\"props\":{\"Width\":800,\"Height\":480},\"items\":[" +
+            string.Join(",", items.Select((item, index) =>
+                "{\"name\":\"" + item + "\",\"type\":\"" + (item.StartsWith("A") ? "HmiAlarmIndicator" : "HmiRectangle") + "\",\"props\":{\"Left\":" + (10 + 60 * index) +
+                ",\"Top\":10,\"Width\":50,\"Height\":50}}")) + "]}");
+    }
+
+    static void ImportForLayerTest(TiaManager manager, string directory, string target)
+    {
+        try
+        {
+            manager.ImportHmiJson(directory, pruneItems: false, dryRun: false, targetName: target, verifyHashes: false);
+        }
+        catch (InvalidOperationException error)
+        {
+            // The import was committed; compile errors elsewhere in the project do not matter for this test.
+            if (!error.Message.Contains("compilation reported")) throw;
+            Console.WriteLine("note: HMI compile reported errors after the layer test import.");
+        }
     }
 
     static void LibraryTests(TiaManager manager, TiaPortal portal, string target)

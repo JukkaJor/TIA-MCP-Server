@@ -1,5 +1,5 @@
 # Siemens TIA Portal V21 Openness MCP Server
-## Complete Tools Reference Dictionary (153 Tools)
+## Complete Tools Reference Dictionary (154 Tools)
 
 **Protocol Specification:** Model Context Protocol (MCP) JSON-RPC 2.0  
 **Transport Binding:** HTTP (`POST /mcp`), SSE (`GET /sse`), stdio  
@@ -15,7 +15,7 @@
 | **1** | [Connection & Session Management](#category-1-connection--session-management-8-tools) | 8 | `tia_get_status`, `tia_list_processes`, `tia_connect`, `tia_disconnect`, `tia_get_project_info`, `tia_open_project`, `tia_save_project`, `tia_close_project` |
 | **2** | [Hardware & Device Topology](#category-2-hardware--device-topology-2-tools) | 2 | `tia_list_devices`, `tia_get_device_tree` |
 | **3** | [PLC Software, Blocks & Compilation](#category-3-plc-software-blocks--compilation-21-tools) | 21 | `tia_list_plcs`, `tia_list_blocks`, `tia_get_block_code`, `tia_get_block_info`, `tia_get_block_attributes`, `tia_set_block_attribute`, `tia_import_block`, `tia_import_scl_block`, `tia_rename_block`, `tia_delete_block`, `tia_list_plc_types`, `tia_get_plc_type`, `tia_get_type_info`, `tia_get_type_attributes`, `tia_get_tag_table_info`, `tia_import_plc_type`, `tia_rename_plc_type`, `tia_delete_plc_type`, `tia_compile`, `tia_get_compile_state`, `tia_get_db_member_attributes` |
-| **4** | [WinCC Unified HMI Engineering](#category-4-wincc-unified-hmi-screen--widget-engineering-51-tools) | 51 | `hmi_list_targets`, `hmi_list_screens`, `hmi_list_screen_groups`, `hmi_list_graphic_lists`, `hmi_create_screen`, `hmi_delete_screen`, `hmi_get_screen_items`, `hmi_get_screen_item`, `hmi_update_screen_item`, `hmi_read_event_scripts`, `hmi_set_event_script`, `hmi_delete_screen_items`, `hmi_add_label`, `hmi_add_button`, `hmi_add_toggle_switch`, `hmi_add_shape`, `hmi_add_io_field`, `hmi_set_tag_dynamization`, `hmi_delete_dynamization`, `hmi_update_dynamization_entry`, `hmi_set_expression_dynamization`, `hmi_set_expression_dynamization_entries`, `hmi_get_js_type_definitions`, `hmi_update_button_scripts`, `hmi_list_tag_tables`, `hmi_list_tags`, `hmi_create_tag`, `hmi_create_discrete_alarm`, `hmi_update_tag_acquisition_cycles`, `hmi_set_tag_range`, `hmi_create_data_log`, `hmi_assign_logging_tags`, `hmi_list_connections`, `hmi_create_connection`, `hmi_delete_connection`, `hmi_list_text_lists`, `hmi_create_text_list`, `hmi_delete_text_list`, `hmi_export_text_lists`, `hmi_compile`, `hmi_get_runtime_settings`, `hmi_set_start_screen`, `tia_list_tag_tables`, `tia_get_tags`, `hmi_export_json`, `hmi_read_export_file`, `hmi_begin_import`, `hmi_upload_import_file`, `hmi_import_json`, `hmi_patch_json`, `hmi_render_json` |
+| **4** | [WinCC Unified HMI Engineering](#category-4-wincc-unified-hmi-screen--widget-engineering-52-tools) | 52 | `hmi_list_targets`, `hmi_list_screens`, `hmi_list_screen_groups`, `hmi_list_graphic_lists`, `hmi_create_screen`, `hmi_delete_screen`, `hmi_get_screen_items`, `hmi_get_screen_item`, `hmi_update_screen_item`, `hmi_read_event_scripts`, `hmi_set_event_script`, `hmi_delete_screen_items`, `hmi_add_label`, `hmi_add_button`, `hmi_add_toggle_switch`, `hmi_add_shape`, `hmi_add_io_field`, `hmi_set_tag_dynamization`, `hmi_delete_dynamization`, `hmi_update_dynamization_entry`, `hmi_set_expression_dynamization`, `hmi_set_expression_dynamization_entries`, `hmi_get_js_type_definitions`, `hmi_update_button_scripts`, `hmi_list_tag_tables`, `hmi_list_tags`, `hmi_create_tag`, `hmi_create_discrete_alarm`, `hmi_update_tag_acquisition_cycles`, `hmi_set_tag_range`, `hmi_create_data_log`, `hmi_assign_logging_tags`, `hmi_list_connections`, `hmi_create_connection`, `hmi_delete_connection`, `hmi_list_text_lists`, `hmi_create_text_list`, `hmi_delete_text_list`, `hmi_export_text_lists`, `hmi_compile`, `hmi_get_runtime_settings`, `hmi_set_start_screen`, `tia_list_tag_tables`, `tia_get_tags`, `hmi_export_json`, `hmi_read_export_file`, `hmi_begin_import`, `hmi_upload_import_file`, `hmi_import_json`, `hmi_patch_json`, `hmi_render_json`, `hmi_check_item_layers` |
 | **5** | [Siemens TestSuite Automation](#category-5-siemens-testsuite-automation-2-tools) | 2 | `tia_testsuite_list_tests`, `tia_testsuite_load_test` |
 | **6** | [S7-PLCSIM Advanced Live Simulation & Testing](#category-6-s7-plcsim-advanced-live-simulation--testing-12-tools) | 12 | `plcsim_list_instances`, `plcsim_connect`, `plcsim_disconnect`, `plcsim_get_status`, `plcsim_set_operating_state`, `plcsim_set_scale_factor`, `plcsim_read_tag`, `plcsim_write_tag`, `plcsim_read_tags`, `plcsim_write_tags`, `plcsim_run_sequence`, `plcsim_run_mixing_sequence` |
 | **7** | [Project, Library & Text Discovery](#category-7-project-library--text-discovery-6-tools) | 6 | `tia_list_global_libraries`, `tia_search_project_library_types`, `tia_list_project_faceplates`, `tia_get_library_type_instances`, `tia_list_project_text_categories`, `tia_download_project_texts` |
@@ -536,7 +536,7 @@ The bundled Openness assemblies cover authoring APIs, not the complete WinCC Uni
 - **Parameters:** Required `db_name` and `member_name`; optional exact `plc_name` and `group_path`.
 - **Returns:** Every attribute reported for the selected direct member, with values only when its V21 access mode permits reading. Nested paths, dedicated datatype, stable ID, and revision fields are not claimed.
 
-## Category 4: WinCC Unified HMI Screen & Widget Engineering (51 Tools)
+## Category 4: WinCC Unified HMI Screen & Widget Engineering (52 Tools)
 
 ### 20. `hmi_list_targets`
 - **Description:** Enumerates all WinCC Unified runtime devices and software containers.
@@ -1371,6 +1371,26 @@ A dry run reports existing items that are already out of file order. Fix the ord
 a live TIA Portal: whether the `ScreenItems` order equals the visual stacking order, and
 whether the order inside the transaction equals the order after commit.
 
+**Layers (issue #23, since v2.15.0).** TIA gives each new screen item a layer when the item is
+committed, and places it at the end of that layer, which is before the first item that has
+no layer. An item without a layer is not shown on the panel, and selecting it crashes the
+TIA screen editor (`ArgumentNullException` in `ScreenZOrderService`). Openness cannot read or
+set layers. TIA assigns no layer to items created in the same transaction as their screen,
+or created together with a new `HmiAlarmIndicator`. The import therefore:
+1. creates the screens that do not exist yet in a committed transaction of their own,
+2. applies everything else in the main transaction (as before),
+3. creates each new `HmiAlarmIndicator` afterwards in its own committed transaction.
+
+So when the import creates screens or alarm indicators it is no longer one transaction. If
+the main transaction fails, the import deletes the screens it created in step 1; a
+failure in step 3 leaves steps 1 and 2 committed and names the item. The compact defaults
+snapshot now uses a temporary screen instead of the first real screen.
+
+Items imported by older versions together with a new screen have no layer. Find them with
+`hmi_check_item_layers` (after saving the project). The repair recreates items (with
+`hmi_import_json` v2.15.0 or newer), so ask the user first; see the steps under
+[`hmi_check_item_layers`](#69-hmi_check_item_layers).
+
 ---
 
 ### 53. `hmi_patch_json`
@@ -1493,6 +1513,47 @@ re-bind that keeps `ReadOnly`, and a bind to a system tag.
 - **Limits:** Legacy compact exports without `defaultsFile` use approximate omitted values and warn. Faceplates, custom widgets/SVG, alarm/trend controls and other unsupported controls are explicit geometry placeholders. Graphics are not embedded in the export. Font substitutions, rich-text/skin/window-adaption/chrome/compositing approximations are reported. Dynamic visibility/text/color remain static and are identified in the report. This is not a runtime screenshot or visual sign-off.
 - **Integrity:** Rendering intentionally accepts edited JSON without checking manifest hashes. It never imports changes. Import still verifies hashes by default. Relative paths are confined to the input directory; cyclic nested windows and excessive dimensions fail explicitly.
 - **CLI:** `TiaOpennessMcp.exe --render-hmi INPUT --output OUTPUT [--screen GROUP/NAME] [--language en-US] [--scale 2]`. This mode bypasses server startup and auto-connection.
+
+---
+
+### 69. `hmi_check_item_layers`
+- **Description:** Finds WinCC Unified screen items that have no layer (issue #23). TIA does not show such items on the panel, and selecting one in the screen editor crashes TIA Portal V21 (`ArgumentNullException` in `ScreenZOrderService`). Openness cannot read or set layers, so the tool reads the saved project file `System\PEData.plf` offline. It changes nothing.
+- **Parameters:**
+  | Parameter | Type | Required | Default | Description |
+  | :--- | :---: | :---: | :---: | :--- |
+  | `project_path` | string | No | connected project | Project `.apNN` file, project directory, or its `System\PEData.plf`. With a path, no TIA Portal connection is needed. |
+  | `screen_name` | string | No | all screens | Check only this screen. |
+- **Without `project_path`:** reads the file of the project open in the attached TIA Portal. The file holds the last saved state, so a warning is added when the project has unsaved changes; save first to include them.
+- **Returns:** `PeDataFile`, `ProjectFile`, `LastSavedUtc`, `Reliable`, `ScreenCount`, `ItemCount`, `LayerlessItemCount`, `ScreensWithLayerlessItems`, `ItemsNotOnScreen` (items in faceplate types, which are not checked, or without a readable screen), `Screens` (each with `Name`, `ObjectId`, `Status` (`ok`, `layerless_items`, or `unknown` when not all 32 layers of the screen or not all layer references of its items could be read), `ItemCount`, `ItemsWithLayer`, `UnclassifiedItems`, `LayerCount`, `LayerlessItems` [`Name`, `Type`, `ObjectId`]), `Warnings`, and `Note` (the repair steps when layer-less items were found in a reliable result).
+- **Response Example:**
+  ```json
+  {
+    "PeDataFile": "C:\\Projects\\Plant\\System\\PEData.plf",
+    "ProjectFile": "C:\\Projects\\Plant\\Plant.ap21",
+    "LastSavedUtc": "2026-12-16T09:12:44.0000000Z",
+    "Reliable": true,
+    "ScreenCount": 2,
+    "ItemCount": 61,
+    "LayerlessItemCount": 2,
+    "ScreensWithLayerlessItems": 1,
+    "ItemsNotOnScreen": 0,
+    "Screens": [
+      {
+        "Name": "Overview", "ObjectId": 412, "Status": "layerless_items",
+        "ItemCount": 25, "ItemsWithLayer": 23, "UnclassifiedItems": 0, "LayerCount": 32,
+        "LayerlessItems": [
+          { "Name": "Text_1", "Type": "HmiTextBox", "ObjectId": 977 },
+          { "Name": "Lamp_1", "Type": "HmiCircle", "ObjectId": 978 }
+        ]
+      },
+      { "Name": "Settings", "ObjectId": 415, "Status": "ok", "ItemCount": 36, "ItemsWithLayer": 36, "UnclassifiedItems": 0, "LayerCount": 32, "LayerlessItems": [] }
+    ],
+    "Warnings": [],
+    "Note": "Items without a layer are not shown on the panel, ..."
+  }
+  ```
+- **Limits:** The `PEData.plf` format is undocumented; the reader was derived from TIA Portal V21 projects and checked on V19 projects. `Reliable` is `false` when the file could not be read to its end or changed while it was read, when a screen is `unknown`, when items have no readable screen, or when no item in the project references a layer (then a layer-less project cannot be told from a format the reader does not understand). Act only on a reliable result. Screens with the same name (for example in two HMI devices) are listed separately and named in `Warnings`; tell them apart by `ObjectId`.
+- **Repair** (recreates items; ask the user first): back up the project (`tia_archive_project`), export the screen with `hmi_export_json` and try the import with `hmi_import_json` `dry_run: true`, delete either the listed items or every item of the screen with `hmi_delete_screen_items` (every item keeps the exported stacking order but also moves items that had another layer to the default layer), import the export with `hmi_import_json` (do not save if it fails), check the recreated items, save, and run the check again. The export does not carry list properties such as polyline points or alarm and trend control columns.
 
 ### New in v2.2.0: Direct Item, Event, and Expression Operations
 

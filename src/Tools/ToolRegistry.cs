@@ -929,6 +929,17 @@ namespace TiaOpennessMcp.Tools
                         GetStringProp(args, "screen_name"), GetStringProp(args, "language"), scale));
                 });
 
+            Register("hmi_check_item_layers", "Find WinCC Unified screen items that have no layer (issue #23): TIA does not show them on the panel, and selecting one crashes the screen editor. " +
+                "Reads the saved project file (System\\PEData.plf) offline and changes nothing; without project_path it reads the connected project's last saved state. " +
+                "The file format is undocumented and was derived from TIA Portal V21 projects: act only on a result with Reliable=true, and read Warnings and Note.",
+                schema =>
+                {
+                    schema.Properties["project_path"] = new ToolProperty { Type = "string", Description = "Project .apNN file, project directory, or its System\\PEData.plf. Optional when attached to TIA Portal with an open project: its saved file is read." };
+                    schema.Properties["screen_name"] = new ToolProperty { Type = "string", Description = "Optional screen name; omitted checks every screen." };
+                },
+                args => CallToolResult.Json(TiaManager.Instance.CheckHmiItemLayers(
+                    GetStringProp(args, "project_path"), GetStringProp(args, "screen_name"))));
+
             Register("hmi_import_json", "Upsert a versioned Unified HMI JSON directory or staged transfer under an Openness transaction, verify it, compile, and never save the project. " +
                 "An item without a text, dynamizations or events key keeps those sections unchanged; an empty list removes all dynamizations or events. " +
                 "Existing Singlebit/Bitmask mapping tables are updated in place; a changed condition type or bit layout needs onConflict 'replace' on that dynamization (only the dynamization is recreated); bitmask entries must stay in TIA's exported order. A dry run reports these mapping-table refusals. " +

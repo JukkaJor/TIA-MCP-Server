@@ -60,6 +60,11 @@ authorization requirements still applying.
 - Preserve existing HMI items when changing their behavior; use the in-place
   update workflow in `siemens-tia-portal-openness` rather than deleting and recreating
   them.
+- After an HMI JSON import, and before editing a screen whose items were
+  created by older imports, run `hmi_check_item_layers` (it reads the saved
+  project offline; save first). Items without a layer are not shown on the
+  panel and crash the TIA screen editor when selected. The repair recreates
+  the screen's items, so ask the user before repairing.
 - For sequence verification, use the `siemens-plcsim-sequence-tester` workflow. Before
   starting a sequence, verify interlocks and readiness, reset faults as
   appropriate, and use the project's actual symbolic tags. Produce the

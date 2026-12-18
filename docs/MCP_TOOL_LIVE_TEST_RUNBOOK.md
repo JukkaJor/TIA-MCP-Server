@@ -294,3 +294,15 @@ SIMATIC SD"):
 - `tia_export_project_files` into a new folder: blocks and types are `<name>.s7dcl` (plus `.s7res` where there are multilingual texts), the STL and GRAPH blocks are `.xml` and listed in `XmlFallbacks`, tag, watch and force tables are `.xml`, no `.scl` files are written. A second run changes no file. A know-how protected block is listed in `Errors`.
 - `tia_export_project_files` with `include_xml: true` writes a `.xml` next to every `.s7dcl`; check that a following run without it removes them (`remove_stale`).
 - `tia_export_project_files` into a folder written by v2.14.x: the old block and type `.xml` files are removed once and replaced by `.s7dcl`.
+
+## 11. Open live checks for screen item layers (issue #23)
+
+`hmi_check_item_layers` reads the saved `System\PEData.plf` offline; its
+reader was derived from TIA Portal V21 projects and tested on project copies
+and synthetic files. Run these on a disposable project copy:
+
+- With `project_path` and no TIA Portal connection: the result lists the screens, `Reliable` is `true`, and screens with layer-less items name them in `LayerlessItems`. Compare with an independent check, for example the items the panel does not show.
+- Without `project_path` while connected: change a screen without saving; the result carries the unsaved-changes warning and reflects the last save.
+- Repair on one screen with layer-less items, following the tool's `Note` (archive, export, dry-run import, delete, import, save): `hmi_check_item_layers` then reports the screen `ok`; compare the recreated items with the export, including list properties such as polyline points.
+- With a project open in TIA Portal: the file can be read while TIA Portal holds it, and right after `tia_save_project` the result includes the saved changes.
+- A project saved by another TIA Portal version: check `Reliable`, `unknown` screens and `Warnings` before trusting the result.

@@ -51,6 +51,7 @@ internal static class HmiToolBehaviorTests
     {
         var fake = new FakeHmiToolOperations();
         var registry = new ToolRegistry(fake);
+        HmiLayerScannerTests();
 
         Check(registry.GetTools().Any(tool => tool.Name == "hmi_get_js_type_definitions"),
             "type-definition tool is registered");
@@ -736,6 +737,296 @@ internal static class HmiToolBehaviorTests
         catch (TargetInvocationException error)
         {
             throw error.InnerException;
+        }
+    }
+
+    // Synthetic PEData.plf files in the record layout HmiLayerScanner reads (see its summary).
+    private sealed class PeDataBuilder
+    {
+        private readonly MemoryStream _stream = new MemoryStream();
+
+        public PeDataBuilder()
+        {
+            _stream.Write(new byte[98], 0, 98);
+        }
+
+        public void Add(int typeId, long id, byte[] payload, bool deleted)
+        {
+            var header = new byte[44];
+            BitConverter.GetBytes(44 + payload.Length).CopyTo(header, 0);
+            BitConverter.GetBytes(typeId).CopyTo(header, 4);
+            BitConverter.GetBytes(id).CopyTo(header, 8);
+            BitConverter.GetBytes(deleted ? -1 : 0).CopyTo(header, 16);
+            Guid.NewGuid().ToByteArray().CopyTo(header, 28);
+            _stream.Write(header, 0, header.Length);
+            _stream.Write(payload, 0, payload.Length);
+            _stream.Write(new byte[32], 0, 32);
+        }
+
+        public void AddRaw(byte[] bytes)
+        {
+            _stream.Write(bytes, 0, bytes.Length);
+        }
+
+        public string Save(string projectDirectory)
+        {
+            string system = Path.Combine(projectDirectory, "System");
+            Directory.CreateDirectory(system);
+            string path = Path.Combine(system, "PEData.plf");
+            File.WriteAllBytes(path, _stream.ToArray());
+            File.WriteAllText(Path.Combine(projectDirectory, "Project.ap21"), "");
+            return path;
+        }
+    }
+
+    private static byte[] PeString(string value)
+    {
+        byte[] text = System.Text.Encoding.UTF8.GetBytes(value);
+        var bytes = new List<byte>();
+        int length = text.Length + 1;
+        while (length >= 0x80)
+        {
+            bytes.Add((byte)(length | 0x80));
+            length >>= 7;
+        }
+        bytes.Add((byte)length);
+        bytes.AddRange(text);
+        return bytes.ToArray();
+    }
+
+    private static readonly byte[] PeNameBlockEnd = { 0x21, 0x20, 0, 0, 0, 0x10, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF };
+
+    // owner/name/type strings, the name block end, an optional second name slot and the relation block.
+    private static byte[] PeObject(string headerName, string typeName, string lateName, long parentScreen, byte[] tail)
+    {
+        return PeObject(headerName, typeName, lateName, null, parentScreen, 0xCD1002, tail);
+    }
+
+    private static byte[] PeObject(string headerName, string typeName, string lateName, string lateType, long parent, int parentType, byte[] tail)
+    {
+        var bytes = new List<byte>();
+        bytes.AddRange(new byte[] { 0x68, 0, 0, 0, 0x2E, 0, 0, 0 });
+        bytes.AddRange(PeString("Tester"));
+        if (headerName != null) bytes.AddRange(PeString(headerName));
+        if (typeName != null) bytes.AddRange(PeString(typeName));
+        bytes.AddRange(PeNameBlockEnd);
+        bytes.AddRange(new byte[12]);
+        if (lateName != null) bytes.AddRange(PeString(lateName));
+        if (lateType != null) bytes.AddRange(PeString(lateType));
+        bytes.AddRange(lateName != null ? new byte[] { 0x5E, 0, 0, 0 } : new byte[] { 0x54, 0, 3, 0 });
+        if (parent != 0)
+        {
+            bytes.AddRange(BitConverter.GetBytes(0xCD2001));
+            bytes.AddRange(BitConverter.GetBytes(parentType));
+            bytes.AddRange(BitConverter.GetBytes(parent));
+        }
+        bytes.AddRange(new byte[16]);
+        bytes.AddRange(tail);
+        bytes.AddRange(new byte[24]);
+        return bytes.ToArray();
+    }
+
+    private static Guid[] NewLayerGuids()
+    {
+        var guids = new Guid[32];
+        for (int i = 0; i < guids.Length; i++) guids[i] = Guid.NewGuid();
+        return guids;
+    }
+
+    private static byte[] PeLayers(Guid[] layers)
+    {
+        return PeLayers(layers, layers.Length);
+    }
+
+    // The first `count` layers; every third one has the extra byte some screens store before the layer type id.
+    private static byte[] PeLayers(Guid[] layers, int count)
+    {
+        var bytes = new List<byte>();
+        for (int i = 0; i < count; i++)
+        {
+            bytes.AddRange(System.Text.Encoding.ASCII.GetBytes("_TypeId"));
+            bytes.Add(6);
+            bytes.AddRange(System.Text.Encoding.ASCII.GetBytes("_Guid"));
+            bytes.AddRange(new byte[] { 2, 3 });
+            if (i % 3 == 1) bytes.Add((byte)(i % 2));
+            bytes.AddRange(BitConverter.GetBytes(0x4E22));
+            bytes.AddRange(layers[i].ToByteArray());
+            bytes.AddRange(BitConverter.GetBytes(24));
+            bytes.AddRange(PeString("Layer_" + i));
+            bytes.AddRange(new byte[8]);
+        }
+        return bytes.ToArray();
+    }
+
+    private static byte[] PeLayerReference(Guid layer)
+    {
+        var bytes = new List<byte>();
+        bytes.AddRange(new byte[] { 4, 0, 0, 0 });
+        bytes.AddRange(System.Text.Encoding.ASCII.GetBytes("Text"));
+        bytes.Add(0x25);
+        bytes.AddRange(System.Text.Encoding.ASCII.GetBytes(layer.ToString("D")));
+        return bytes.ToArray();
+    }
+
+    private static HmiLayerScreenReport LayerScreen(HmiLayerScanResult result, string name)
+    {
+        return result.Screens.Single(screen => screen.Name == name);
+    }
+
+    private static void HmiLayerScannerTests()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "tia-layer-scan-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Guid[] layerGuids = NewLayerGuids();
+            Guid layer0 = layerGuids[0], layer1 = layerGuids[1];
+            byte[] layers = PeLayers(layerGuids);
+            string longName = "L" + new string('x', 139);
+            var builder = new PeDataBuilder();
+            builder.Add(0xCD1002, 10, PeObject("Main", null, null, 0, layers), false);
+            builder.Add(0xCD1002, 20, PeObject(null, null, "Renamed screen", 0, layers), false);
+            builder.Add(0xCD1002, 30, PeObject("Deleted screen", null, null, 0, layers), false);
+            builder.Add(0xCD1003, 101, PeObject("Layered", "HmiButton", null, 10, PeLayerReference(layer1)), false);
+            builder.Add(0xCD1003, 102, PeObject("Bare", "HmiRectangle", null, 10, new byte[0]), false);
+            builder.Add(0xCD1003, 103, PeObject("L\u00e4mp\u00f6tila", "HmiTextBox", null, 10, new byte[0]), false);
+            builder.Add(0xCD1003, 104, PeObject(longName, "HmiTextBox", null, 10, new byte[0]), false);
+            builder.Add(0xCD1003, 105, PeObject("Later layered", "HmiCircle", null, 10, new byte[0]), false);
+            builder.Add(0xCD1003, 106, PeObject("Gone", "HmiCircle", null, 10, new byte[0]), false);
+            builder.Add(0xCD1003, 201, PeObject("Old name", "HmiButton", "New name", 20, new byte[0]), false);
+            builder.Add(0xCD1003, 301, PeObject("On deleted screen", "HmiButton", null, 30, new byte[0]), false);
+            builder.Add(0xCD1003, 301, new byte[5], true);
+            builder.Add(0xCD1003, 202, PeObject(null, null, "Late item", "HmiTextBox", 20, 0xCD1002, PeLayerReference(layer1)), false);
+            builder.Add(0xCD1003, 203, PeObject(null, null, "Late bare", "HmiLine", 20, 0xCD1002, new byte[0]), false);
+            builder.Add(0xCD1003, 501, PeObject("In faceplate", "HmiButton", null, null, 77, 0xCD1004, new byte[0]), false);
+            builder.Add(0xCD1003, 105, PeObject("Later layered", "HmiCircle", null, 10, PeLayerReference(layer0)), false);
+            builder.Add(0xCD1003, 106, new byte[5], true);
+            builder.Add(0xCD1002, 30, new byte[5], true);
+            builder.Add(0x70014, 900, new byte[20], false);
+            string project = Path.Combine(root, "p1");
+            string plf = builder.Save(project);
+
+            HmiLayerScanResult result = HmiLayerScanner.Scan(Path.Combine(project, "Project.ap21"));
+            Check(result.Reliable && result.Warnings.Count == 1 && result.Warnings[0].Contains("faceplate types"),
+                "layer scan of a well-formed file is reliable and only reports the unchecked faceplate item");
+            Check(result.ScreenCount == 2 && result.Screens.All(screen => screen.LayerCount == 32),
+                "deleted screens are skipped and all 32 layers are read, also with an extra byte before the layer type id");
+            HmiLayerScreenReport main = LayerScreen(result, "Main");
+            Check(main.ItemCount == 5 && main.ItemsWithLayer == 2 && main.Status == "layerless_items",
+                "a deleted item is skipped and the latest record of an item decides its layer");
+            Check(string.Join(",", main.LayerlessItems.Select(item => item.Name + ":" + item.Type)) ==
+                "Bare:HmiRectangle,L\u00e4mp\u00f6tila:HmiTextBox," + longName + ":HmiTextBox",
+                "layer-less items keep their UTF-8 names (also with a multi-byte length) and type names");
+            HmiLayerScreenReport renamed = LayerScreen(result, "Renamed screen");
+            Check(string.Join(",", renamed.LayerlessItems.Select(item => item.Name + ":" + item.Type)) == "New name:HmiButton,Late bare:HmiLine" &&
+                renamed.ItemsWithLayer == 1,
+                "names and type names in the second slot are read, whatever follows them");
+            Check(result.LayerlessItemCount == 5 && result.ScreensWithLayerlessItems == 2 && result.ItemsNotOnScreen == 1,
+                "totals count layer-less items per screen and items in faceplate types");
+            Check(main.LayerlessItems.Single(item => item.Name == "Bare").ObjectId == 102, "object ids are reported");
+
+            Check(HmiLayerScanner.Scan(project).ScreenCount == 2, "a project directory resolves to System\\PEData.plf");
+            Check(HmiLayerScanner.Scan(plf).ScreenCount == 2, "PEData.plf itself can be passed");
+            HmiLayerScanResult filtered = HmiLayerScanner.Scan(project, "main");
+            Check(filtered.ScreenCount == 1 && filtered.LayerlessItemCount == 3 && filtered.ItemsNotOnScreen == 0,
+                "screen_name filters case-insensitively");
+            Throws<InvalidOperationException>(() => HmiLayerScanner.Scan(project, "Missing"), "an unknown screen name fails");
+            Throws<FileNotFoundException>(() => HmiLayerScanner.Scan(Path.Combine(root, "nothing")), "a missing path fails");
+            string other = Path.Combine(root, "notes.txt");
+            File.WriteAllText(other, "x");
+            Throws<ArgumentException>(() => HmiLayerScanner.Scan(other), "a file that is not a project fails");
+            Throws<FileNotFoundException>(() => HmiLayerScanner.Scan(root), "a directory without System\\PEData.plf fails");
+
+            var noLayers = new PeDataBuilder();
+            noLayers.Add(0xCD1002, 10, PeObject("Main", null, null, 0, layers), false);
+            noLayers.Add(0xCD1003, 101, PeObject("Bare", "HmiRectangle", null, 10, new byte[0]), false);
+            HmiLayerScanResult unreliable = HmiLayerScanner.Scan(noLayers.Save(Path.Combine(root, "p2")));
+            Check(!unreliable.Reliable && unreliable.LayerlessItemCount == 1 && unreliable.Warnings.Any(w => w.Contains("version")),
+                "a project in which no item has a layer is reported as unreliable");
+
+            var noScreenLayers = new PeDataBuilder();
+            noScreenLayers.Add(0xCD1002, 10, PeObject("Main", null, null, 0, new byte[0]), false);
+            noScreenLayers.Add(0xCD1003, 101, PeObject("Bare", "HmiRectangle", null, 10, new byte[0]), false);
+            HmiLayerScanResult unknown = HmiLayerScanner.Scan(noScreenLayers.Save(Path.Combine(root, "p3")));
+            Check(unknown.Screens[0].Status == "unknown" && unknown.LayerlessItemCount == 0 && unknown.Screens[0].LayerlessItems.Count == 0,
+                "a screen whose layers cannot be read is not classified");
+
+            var truncated = new PeDataBuilder();
+            truncated.Add(0xCD1002, 10, PeObject("Main", null, null, 0, layers), false);
+            truncated.Add(0xCD1003, 101, PeObject("Layered", "HmiButton", null, 10, PeLayerReference(layer0)), false);
+            truncated.AddRaw(BitConverter.GetBytes(5000));
+            truncated.AddRaw(new byte[60]);
+            HmiLayerScanResult partial = HmiLayerScanner.Scan(truncated.Save(Path.Combine(root, "p4")));
+            Check(partial.ItemCount == 1 && !partial.Reliable && partial.Warnings.Any(w => w.Contains("Reading stopped")),
+                "a damaged trailing record stops reading with a warning and an unreliable result");
+
+            var zeroSize = new PeDataBuilder();
+            zeroSize.Add(0xCD1002, 10, PeObject("Main", null, null, 0, layers), false);
+            zeroSize.AddRaw(new byte[80]);
+            zeroSize.Add(0xCD1003, 101, PeObject("Layered", "HmiButton", null, 10, PeLayerReference(layer0)), false);
+            HmiLayerScanResult zeroed = HmiLayerScanner.Scan(zeroSize.Save(Path.Combine(root, "p6")));
+            Check(!zeroed.Reliable && zeroed.Warnings.Any(w => w.Contains("Reading stopped")),
+                "a zeroed record header inside the file is reported, not taken as the end");
+
+            var partialLayers = new PeDataBuilder();
+            partialLayers.Add(0xCD1002, 10, PeObject("Main", null, null, 0, PeLayers(layerGuids, 31)), false);
+            partialLayers.Add(0xCD1003, 101, PeObject("Bare", "HmiRectangle", null, 10, new byte[0]), false);
+            partialLayers.Add(0xCD1002, 11, PeObject("Other", null, null, 0, layers), false);
+            partialLayers.Add(0xCD1003, 111, PeObject("Ok", "HmiRectangle", null, 11, PeLayerReference(layer0)), false);
+            partialLayers.Add(0xCD1003, 112, PeObject("Foreign", "HmiRectangle", null, 11, PeLayerReference(Guid.NewGuid())), false);
+            partialLayers.Add(0xCD1003, 113, PeObject("Orphan", "HmiRectangle", null, 99, new byte[0]), false);
+            HmiLayerScanResult incomplete = HmiLayerScanner.Scan(partialLayers.Save(Path.Combine(root, "p7")));
+            HmiLayerScreenReport incompleteMain = LayerScreen(incomplete, "Main");
+            HmiLayerScreenReport foreign = LayerScreen(incomplete, "Other");
+            Check(incompleteMain.Status == "unknown" && incompleteMain.LayerlessItems.Count == 0 && incompleteMain.LayerCount == 31,
+                "a screen with fewer than 32 readable layers is not classified");
+            Check(foreign.Status == "unknown" && foreign.UnclassifiedItems == 1 && foreign.LayerlessItems.Count == 0,
+                "an item that references a layer the screen does not list is not reported as layer-less");
+            Check(!incomplete.Reliable && incomplete.LayerlessItemCount == 0 && incomplete.ItemsNotOnScreen == 1 &&
+                incomplete.Warnings.Any(w => w.Contains("no readable parent screen")),
+                "unclassified screens and items without a screen make the result unreliable");
+
+            var renamedTwice = new PeDataBuilder();
+            renamedTwice.Add(0xCD1002, 10, PeObject("Main", null, null, 0, layers), false);
+            renamedTwice.Add(0xCD1002, 11, PeObject("main", null, null, 0, layers), false);
+            renamedTwice.Add(0xCD1003, 101, PeObject("Layered", "HmiButton", null, 10, PeLayerReference(layer0)), false);
+            HmiLayerScanResult twins = HmiLayerScanner.Scan(renamedTwice.Save(Path.Combine(root, "p8")));
+            Check(twins.Reliable && twins.Warnings.Any(w => w.Contains("2 screens are named")),
+                "screens with the same name are pointed out");
+
+            string olderProject = Path.Combine(root, "p9");
+            noLayers.Save(olderProject);
+            File.Move(Path.Combine(olderProject, "Project.ap21"), Path.Combine(olderProject, "Project.ap19"));
+            HmiLayerScanResult older = HmiLayerScanner.Scan(olderProject);
+            Check(older.ProjectFile.EndsWith("Project.ap19") && older.Warnings.Any(w => w.Contains("another version")),
+                "projects of other TIA Portal versions are flagged");
+
+            string garbage = Path.Combine(root, "p5");
+            Directory.CreateDirectory(Path.Combine(garbage, "System"));
+            File.WriteAllBytes(Path.Combine(garbage, "System", "PEData.plf"), Enumerable.Repeat((byte)0xEE, 400).ToArray());
+            Throws<InvalidDataException>(() => HmiLayerScanner.Scan(garbage), "a file in another format is refused");
+
+            CallToolResult noProject = new ToolRegistry().Execute("hmi_check_item_layers", Arguments("{}"));
+            Check(noProject.IsError && FirstText(noProject).Contains("project_path"),
+                "without project_path and without a connection the tool asks for a path");
+            string escaped = project.Replace("\\", "\\\\");
+            CallToolResult toolResult = new ToolRegistry().Execute("hmi_check_item_layers",
+                Arguments("{\"project_path\":\"" + escaped + "\",\"screen_name\":\"Main\"}"));
+            Check(!toolResult.IsError && FirstText(toolResult).Contains("\"LayerlessItemCount\": 3") &&
+                FirstText(toolResult).Contains("hmi_delete_screen_items") && FirstText(toolResult).Contains("tia_archive_project"),
+                "the tool reads a project path without TIA Portal and explains the repair");
+            CallToolResult unreliableTool = new ToolRegistry().Execute("hmi_check_item_layers",
+                Arguments("{\"project_path\":\"" + Path.Combine(root, "p2").Replace("\\", "\\\\") + "\"}"));
+            Check(!unreliableTool.IsError && FirstText(unreliableTool).Contains("not reliable") &&
+                !FirstText(unreliableTool).Contains("hmi_delete_screen_items"),
+                "an unreliable result does not suggest a repair");
+            CallToolResult cleanTool = new ToolRegistry().Execute("hmi_check_item_layers",
+                Arguments("{\"project_path\":\"" + Path.Combine(root, "p8").Replace("\\", "\\\\") + "\"}"));
+            Check(!cleanTool.IsError && FirstText(cleanTool).Contains("No screen items without a layer were found"),
+                "a clean result says so");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
 

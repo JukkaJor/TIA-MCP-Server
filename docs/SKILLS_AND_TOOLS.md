@@ -121,6 +121,7 @@ The `tia-portal-openness` skill instructs AI agents on standard operating proced
          │                                 - `hmi_set_expression_dynamization_entries`
          │                                 - `hmi_get_js_type_definitions`
          │                                 - `hmi_update_button_scripts`
+         │                                 - `hmi_check_item_layers` (offline)
          ▼                                        │
   `tia_compile` (PLC)                             ▼
                                            `hmi_compile` (HMI)
@@ -145,7 +146,7 @@ The `tia-portal-openness` skill instructs AI agents on standard operating proced
 
 ---
 
-## 4. Complete Tool Reference (153 Tools)
+## 4. Complete Tool Reference (154 Tools)
 
 ---
 
@@ -332,7 +333,7 @@ The `tia-portal-openness` skill instructs AI agents on standard operating proced
 
 ---
 
-### Category 4: WinCC Unified HMI Screen & Widget Engineering (51 Tools)
+### Category 4: WinCC Unified HMI Screen & Widget Engineering (52 Tools)
 
 #### 20. `hmi_list_targets`
 - **Description:** Discover all HMI runtime devices and software containers in the project.
@@ -653,6 +654,14 @@ Use `hmi_get_js_type_definitions` or the read-only resource `tia://docs/hmi-java
   - `table_name` *(string, optional)*: PLC tag table name.
   - `plc_name` *(string, optional)*: Target PLC.
 
+#### `hmi_check_item_layers`
+- **Description:** Find screen items without a layer (issue #23). TIA does not show them on the panel, and selecting one crashes the V21 screen editor. Openness cannot read layers, so the tool reads the saved project file `System\PEData.plf` offline and changes nothing. The file format is undocumented and was derived from TIA Portal V21 projects.
+- **Input Parameters:**
+  - `project_path` *(string, optional)*: Project `.apNN` file, project directory or `System\PEData.plf`. With a path, no TIA Portal is needed. Without it, the connected project's last saved state is read and a warning is added when it has unsaved changes.
+  - `screen_name` *(string, optional)*: Check only this screen.
+- **Returns:** `PeDataFile`, `ProjectFile`, `LastSavedUtc`, `Reliable` (act only on `true`), `ScreenCount`, `ItemCount`, `LayerlessItemCount`, `ScreensWithLayerlessItems`, `ItemsNotOnScreen`, `Screens[]` (`Name`, `ObjectId`, `Status` `ok`/`layerless_items`/`unknown`, `ItemCount`, `ItemsWithLayer`, `UnclassifiedItems`, `LayerCount`, `LayerlessItems[]` with `Name`, `Type`, `ObjectId`), `Warnings`, `Note`.
+- **Repair** (recreates items; ask the user first): back up the project (`tia_archive_project`), export the screen with `hmi_export_json` and try the import with `hmi_import_json` `dry_run: true`, delete either the listed items or every item of the screen with `hmi_delete_screen_items` (every item keeps the exported stacking order but also moves items that had another layer to the default layer), import the export with `hmi_import_json` (do not save if it fails), check the recreated items, save, and run the check again. The export does not carry list properties such as polyline points or alarm and trend control columns.
+
 ---
 
 ### Category 5: Siemens TestSuite Automation (2 Tools)
@@ -891,8 +900,8 @@ project here. Use the per-case plans:
 | Test Item | Verification Procedure | Expected Result | Status |
 | :--- | :--- | :--- | :---: |
 | **Server Startup** | `.\TiaOpennessMcp.exe` | Loads `config.json`, starts HTTP on port 5001 | **PASSED** |
-| **Health Check** | `GET http://localhost:5001/status` | Returns connection state, PID, and the registered tool count (153 in v2.14.0). | **Runtime check pending** |
-| **Tool Registry** | `POST /mcp` with `tools/list` | Lists all 153 registered tool definitions in v2.14.0. | **Runtime check pending** |
+| **Health Check** | `GET http://localhost:5001/status` | Returns connection state, PID, and the registered tool count (154 in v2.15.0). | **Runtime check pending** |
+| **Tool Registry** | `POST /mcp` with `tools/list` | Lists all 154 registered tool definitions in v2.15.0. | **Runtime check pending** |
 | **PLCSIM Live Connect** | `plcsim_connect` on `PLC_1` | Attaches to virtual S7-1500 controller, caches tags | **PASSED** |
 | **Live Tag I/O** | `plcsim_read_tag` & `write_tag` | Reads/writes DB variables with zero COM overhead | **PASSED** |
 | **Online Sequence Testing** | `.\TiaOpennessMcp.exe --run-sequence-test` | Executes parameterized sequence validation | **PASSED** |

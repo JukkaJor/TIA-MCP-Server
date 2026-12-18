@@ -1,0 +1,18 @@
+{
+  "name": "hmi_check_item_layers",
+  "description": "Find WinCC Unified screen items that have no layer (issue #23): TIA does not show them on the panel, and selecting one crashes the screen editor. Reads the saved project file (System\\PEData.plf) offline and changes nothing; without project_path it reads the connected project\u0027s last saved state. The file format is undocumented and was derived from TIA Portal V21 projects: act only on a result with Reliable=true, and read Warnings and Note.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "project_path": {
+        "type": "string",
+        "description": "Project .apNN file, project directory, or its System\\PEData.plf. Optional when attached to TIA Portal with an open project: its saved file is read."
+      },
+      "screen_name": {
+        "type": "string",
+        "description": "Optional screen name; omitted checks every screen."
+      }
+    },
+    "additionalProperties": false
+  }
+}

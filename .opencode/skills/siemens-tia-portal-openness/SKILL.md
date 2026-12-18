@@ -364,6 +364,16 @@ WinCC Unified V21 manages multilingual text lists through its Version 2.0 YAML s
   }
   ```
 
+### Screen Items Without a Layer (issue #23)
+TIA Portal V21 can leave screen items without a layer, mostly items created by older `hmi_import_json` versions together with a new screen. Such an item is not shown on the panel, and selecting it crashes the screen editor. Openness cannot read or set layers.
+- **`hmi_check_item_layers`**: Lists the items without a layer. It reads the saved project file (`System\PEData.plf`) offline and changes nothing. With `project_path` no TIA Portal is needed; without it the connected project's last saved state is read and a warning is added for unsaved changes, so save first.
+  ```json
+  { "project_path": "C:\\Projects\\Plant\\Plant.ap21", "screen_name": "Overview" }
+  ```
+  Read `LayerlessItems` per screen. Act only on `Reliable: true`; `unknown` screens and `Warnings` mean the result is not conclusive. The reader was derived from TIA Portal V21 projects.
+- Run it after an HMI JSON import and before editing a screen whose items were created by older imports.
+- **Repair** recreates items, so ask the user first: back up the project (`tia_archive_project`), export the screen with `hmi_export_json` and try the import with `hmi_import_json` `dry_run: true`, delete either the listed items or every item of the screen with `hmi_delete_screen_items` (every item keeps the exported stacking order but also moves items that had another layer to the default layer), import the export with `hmi_import_json` (do not save if it fails), check the recreated items, save, and run the check again. The export does not carry list properties such as polyline points or alarm and trend control columns.
+
 ### Runtime Settings
 - **`hmi_get_runtime_settings`**: Read the Runtime settings, including the start screen and validation messages.
 - **`hmi_set_start_screen`**: Set the start screen in place:

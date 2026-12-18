@@ -568,20 +568,43 @@ namespace TiaOpennessMcp.Tia
                 return CreateImportResult(plan, hmi.Name, true, pruneItems, null, CheckHmiImportZOrder(hmi, plan, true));
             }
 
+            // TIA assigns a layer to a new screen item when the commit reports the item as added to its screen.
+            // It drops that report for a screen created in the same transaction, and an item without a layer
+            // is not shown on the panel and crashes the screen editor when selected (issue #23). New screens
+            // are therefore created and committed before their items are created.
+            List<HmiJsonScreen> createdScreens = CreateMissingImportScreens(hmi, plan);
             List<string> zOrderWarnings;
-            using (ExclusiveAccess access = _tiaPortal!.ExclusiveAccess("Import Unified HMI JSON"))
-            using (Transaction transaction = access.Transaction(_project!, "Import Unified HMI JSON"))
+            var deferredAlarmIndicators = new List<HmiDeferredItem>();
+            Dictionary<string, HmiJsonItem> defaults;
+            try
             {
-                ApplyHmiLibrary(library);
-                var itemTypes = plan.Screens.SelectMany(s => s.Items).ToList();
-                Dictionary<string, HmiJsonItem> defaults = plan.Manifest.Compact
-                    ? CreateDefaultItems(hmi, itemTypes, plan.Manifest.Languages)
-                    : new Dictionary<string, HmiJsonItem>(StringComparer.Ordinal);
-                ApplyHmiImportPlan(hmi, plan, pruneItems, defaults);
-                VerifyHmiImportPlan(hmi, plan);
+                using (ExclusiveAccess access = _tiaPortal!.ExclusiveAccess("Import Unified HMI JSON"))
+                using (Transaction transaction = access.Transaction(_project!, "Import Unified HMI JSON"))
+                {
+                    ApplyHmiLibrary(library);
+                    var itemTypes = plan.Screens.SelectMany(s => s.Items).ToList();
+                    defaults = plan.Manifest.Compact
+                        ? CreateDefaultItems(hmi, itemTypes, plan.Manifest.Languages)
+                        : new Dictionary<string, HmiJsonItem>(StringComparer.Ordinal);
+                    ApplyHmiImportPlan(hmi, plan, pruneItems, defaults, deferredAlarmIndicators);
+                    VerifyHmiImportPlan(hmi, plan, new HashSet<HmiJsonItem>(deferredAlarmIndicators.Select(d => d.Item)));
+                    if (deferredAlarmIndicators.Count == 0)
+                        VerifyHmiPatch(hmi, plan.Manifest.Verify);
+                    zOrderWarnings = CheckHmiImportZOrder(hmi, plan, false);
+                    transaction.CommitOnDispose();
+                }
+            }
+            catch (Exception error) when (createdScreens.Count > 0)
+            {
+                string cleanup = DeleteImportScreens(hmi, createdScreens);
+                if (cleanup.Length == 0)
+                    throw;
+                throw new InvalidOperationException(error.Message + " " + cleanup, error);
+            }
+            if (deferredAlarmIndicators.Count > 0)
+            {
+                CreateDeferredAlarmIndicators(hmi, plan, defaults, deferredAlarmIndicators);
                 VerifyHmiPatch(hmi, plan.Manifest.Verify);
-                zOrderWarnings = CheckHmiImportZOrder(hmi, plan, false);
-                transaction.CommitOnDispose();
             }
 
             HmiTargetInfo target = ListHmiTargets().Single(t =>
@@ -737,6 +760,97 @@ namespace TiaOpennessMcp.Tia
             return matches.FirstOrDefault();
         }
 
+        // Creates the screens of the plan that do not exist yet, in a committed transaction of their own.
+        private List<HmiJsonScreen> CreateMissingImportScreens(HmiSoftware hmi, HmiJsonImportPlan plan)
+        {
+            var missing = plan.Screens.Where(s => FindHmiScreen(hmi, s.Name, s.Group) == null).ToList();
+            if (missing.Count == 0)
+                return missing;
+            using (ExclusiveAccess access = _tiaPortal!.ExclusiveAccess("Import Unified HMI JSON: create screens"))
+            using (Transaction transaction = access.Transaction(_project!, "Import Unified HMI JSON: create screens"))
+            {
+                foreach (HmiJsonScreen screenDocument in missing)
+                    CreateScreenInGroup(hmi, screenDocument.Name, screenDocument.Group);
+                transaction.CommitOnDispose();
+            }
+            return missing;
+        }
+
+        // Creates the alarm indicators ApplyHmiImportPlan left out, each in a committed transaction of its own:
+        // a commit with a single new item lets TIA keep the indicator's own layer and clears the state the
+        // indicator leaves on its screen.
+        private void CreateDeferredAlarmIndicators(
+            HmiSoftware hmi,
+            HmiJsonImportPlan plan,
+            Dictionary<string, HmiJsonItem> defaults,
+            List<HmiDeferredItem> items)
+        {
+            foreach (HmiDeferredItem deferred in items)
+            {
+                string label = $"{deferred.Screen.Name}/{deferred.Item.Name}";
+                using (ExclusiveAccess access = _tiaPortal!.ExclusiveAccess("Import Unified HMI JSON: " + label))
+                using (Transaction transaction = access.Transaction(_project!, "Import Unified HMI JSON: " + label))
+                {
+                    HmiScreen screen = FindHmiScreen(hmi, deferred.Screen.Name, deferred.Screen.Group) ??
+                        throw new InvalidOperationException($"Screen '{deferred.Screen.Name}' disappeared during the import.");
+                    try
+                    {
+                        ApplyItemDocument(hmi, screen, deferred.Item, plan, defaults);
+                    }
+                    catch (Exception error) when (!(error is OutOfMemoryException))
+                    {
+                        Exception cause = error;
+                        while (cause is TargetInvocationException && cause.InnerException != null)
+                            cause = cause.InnerException;
+                        throw new HmiItemImportException(
+                            $"Item '{label}' ({deferred.Item.Type}) failed after the rest of the import was committed: " +
+                            $"{cause.GetType().Name}: {cause.Message}", cause);
+                    }
+                    var only = new HmiJsonScreen
+                    {
+                        Format = deferred.Screen.Format,
+                        Name = deferred.Screen.Name,
+                        Group = deferred.Screen.Group,
+                        Props = deferred.Screen.Props,
+                        Text = deferred.Screen.Text,
+                        Items = new List<HmiJsonItem> { deferred.Item }
+                    };
+                    VerifyHmiImportPlan(hmi, new HmiJsonImportPlan
+                    {
+                        Root = plan.Root,
+                        Manifest = plan.Manifest,
+                        Screens = new List<HmiJsonScreen> { only },
+                        Styles = plan.Styles
+                    }, null);
+                    transaction.CommitOnDispose();
+                }
+            }
+        }
+
+        // Removes the screens CreateMissingImportScreens committed when the rest of the import failed.
+        // Returns an empty string, or a note naming the screens that could not be removed.
+        private string DeleteImportScreens(HmiSoftware hmi, List<HmiJsonScreen> screens)
+        {
+            var failed = new List<string>();
+            try
+            {
+                using (ExclusiveAccess access = _tiaPortal!.ExclusiveAccess("Import Unified HMI JSON: remove new screens"))
+                using (Transaction transaction = access.Transaction(_project!, "Import Unified HMI JSON: remove new screens"))
+                {
+                    foreach (HmiJsonScreen screenDocument in screens)
+                        FindHmiScreen(hmi, screenDocument.Name, screenDocument.Group)?.Delete();
+                    transaction.CommitOnDispose();
+                }
+            }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
+                failed.AddRange(screens.Select(s => (s.Group == null ? "" : s.Group + "/") + s.Name));
+                return "The new empty screens " + string.Join(", ", failed) +
+                    " created by this import could not be removed (" + error.Message + "); delete them in TIA Portal.";
+            }
+            return "";
+        }
+
         private static HmiScreen CreateScreenInGroup(HmiSoftware hmi, string name, string? groupPath)
         {
             if (groupPath == null || string.IsNullOrWhiteSpace(groupPath))
@@ -850,9 +964,10 @@ namespace TiaOpennessMcp.Tia
                 if (missingTypes.Count == 0)
                     return defaults;
 
-                HmiScreen? screen = EnumerateHmiScreens(hmi.Screens, hmi.ScreenGroups).FirstOrDefault();
-                bool temporaryScreen = screen == null;
-                screen = screen ?? hmi.Screens.Create("__HmiJsonDefaults_" + Guid.NewGuid().ToString("N"));
+                // Always a temporary screen: creating an HmiAlarmIndicator leaves its screen in a state where
+                // TIA no longer assigns a layer to the next items created there together (issue #23).
+                HmiScreen screen = hmi.Screens.Create("__HmiJsonDefaults_" + Guid.NewGuid().ToString("N"));
+                bool temporaryScreen = true;
                 foreach (HmiJsonItem itemType in missingTypes)
                 {
                     string itemName = "__HmiJsonDefaults_" + Guid.NewGuid().ToString("N");
@@ -1567,11 +1682,14 @@ namespace TiaOpennessMcp.Tia
             EnsureUnique(events.Select(e => e.Type), $"event on '{itemType.Name}'");
         }
 
+        // A new alarm indicator stops TIA from assigning a layer to the other items created on its screen in the
+        // same commit (issue #23), so new indicators are left out here and created afterwards, one per commit.
         private static void ApplyHmiImportPlan(
             HmiSoftware hmi,
             HmiJsonImportPlan plan,
             bool pruneItems,
-            Dictionary<string, HmiJsonItem> defaults)
+            Dictionary<string, HmiJsonItem> defaults,
+            List<HmiDeferredItem> deferredAlarmIndicators)
         {
             foreach (HmiJsonTag tagDocument in plan.Tags)
             {
@@ -1606,6 +1724,11 @@ namespace TiaOpennessMcp.Tia
 
                 foreach (HmiJsonItem itemDocument in screenDocument.Items)
                 {
+                    if (itemDocument.Type == nameof(HmiAlarmIndicator) && screen.ScreenItems.Find(itemDocument.Name) == null)
+                    {
+                        deferredAlarmIndicators.Add(new HmiDeferredItem(screenDocument, itemDocument));
+                        continue;
+                    }
                     try
                     {
                         ApplyItemDocument(hmi, screen, itemDocument, plan, defaults);
@@ -2825,7 +2948,7 @@ namespace TiaOpennessMcp.Tia
             }
         }
 
-        private static void VerifyHmiImportPlan(HmiSoftware hmi, HmiJsonImportPlan plan)
+        private static void VerifyHmiImportPlan(HmiSoftware hmi, HmiJsonImportPlan plan, ISet<HmiJsonItem>? skippedItems)
         {
             foreach (HmiJsonScreen screenDocument in plan.Screens)
             {
@@ -2838,6 +2961,8 @@ namespace TiaOpennessMcp.Tia
                 VerifyTexts(screen, screenDocument.Text, plan.Manifest.Languages);
                 foreach (HmiJsonItem itemDocument in screenDocument.Items)
                 {
+                    if (skippedItems != null && skippedItems.Contains(itemDocument))
+                        continue;
                     HmiScreenItemBase? item = screen.ScreenItems.Find(itemDocument.Name);
                     if (item == null || item.GetType().Name != itemDocument.Type)
                         throw new InvalidOperationException($"Screen item '{screen.Name}/{itemDocument.Name}' failed type verification.");
@@ -3781,6 +3906,18 @@ namespace TiaOpennessMcp.Tia
             public string Type { get; set; } = "";
             public string? Script { get; set; }
             public string? ScriptFile { get; set; }
+        }
+
+        private sealed class HmiDeferredItem
+        {
+            public HmiDeferredItem(HmiJsonScreen screen, HmiJsonItem item)
+            {
+                Screen = screen;
+                Item = item;
+            }
+
+            public HmiJsonScreen Screen { get; }
+            public HmiJsonItem Item { get; }
         }
 
         private sealed class HmiJsonImportPlan

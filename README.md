@@ -5,12 +5,12 @@
 [![Protocol](https://img.shields.io/badge/MCP-2024--11--05-blue.svg)](https://modelcontextprotocol.io)
 [![Runtime](https://img.shields.io/badge/.NET%20Framework-4.8%20x64-512BD4.svg)](https://dotnet.microsoft.com)
 [![Version](https://img.shields.io/badge/Version-v2.14.1-blue.svg)](#version-history--bug-fixes)
-[![Tools](https://img.shields.io/badge/Tools-153%20Registered-brightgreen.svg)](#complete-tools-reference-dictionary-153-tools)
+[![Tools](https://img.shields.io/badge/Tools-154%20Registered-brightgreen.svg)](#complete-tools-reference-dictionary-154-tools)
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 
 A high-performance, persistent **Model Context Protocol (MCP)** server providing AI coding agents (such as **Google Antigravity**, **Claude Desktop**, **Cursor**, and **VS Code**) with direct programmatic control over **Siemens TIA Portal V21** and **S7-PLCSIM Advanced V8.0**.
 
-Equipped with **153 specialized industrial automation tools**, this server bridges generative AI with deterministic industrial hardware and software—enabling automated PLC logic authoring, model-based architecture ingestion (Draw.io / PlantUML / Mermaid), automated design-to-HMI pipelines (Figma to WinCC Unified), live simulation memory I/O, and automated Hardware-in-the-Loop (HIL) sequence verification with telemetry report generation.
+Equipped with **154 specialized industrial automation tools**, this server bridges generative AI with deterministic industrial hardware and software—enabling automated PLC logic authoring, model-based architecture ingestion (Draw.io / PlantUML / Mermaid), automated design-to-HMI pipelines (Figma to WinCC Unified), live simulation memory I/O, and automated Hardware-in-the-Loop (HIL) sequence verification with telemetry report generation.
 
 ---
 
@@ -69,7 +69,7 @@ flowchart TD
     subgraph SERVER["⚡ TiaOpennessMcp Server (Persistent Daemon)"]
         TransportStdio["MCP stdio Handler<br/>Framing & JSON-RPC"]
         TransportHttp["HTTP / SSE Engine<br/>Port 5001"]
-        ToolRegistry["Tool Registry<br/>153 Industrial Automation Tools"]
+        ToolRegistry["Tool Registry<br/>154 Industrial Automation Tools"]
         TiaMgr["TiaManager (Singleton)<br/>Openness COM Bridge"]
         PlcSimMgr["PlcSimManager (Singleton)<br/>PLCSIM API V8.0 Bridge"]
     end
@@ -119,7 +119,7 @@ flowchart TD
 - **Data Types & Tags**: Author User Data Types (`tia_list_plc_types`, `tia_import_plc_type`), rename or delete them (`tia_rename_plc_type`, `tia_delete_plc_type`), and manage tag tables (`tia_list_tag_tables`, `tia_get_tags`).
 - **Native Diagnostics**: Compile software containers via `ICompilable` and return exact error messages, line numbers, and warnings (`tia_compile`). When nothing needed compiling, the result says so (`UpToDate`, `Note`). `tia_get_compile_state` lists the consistency and compile dates of every block and data type without compiling.
 
-### 2. WinCC Unified HMI Engineering (51 Tools)
+### 2. WinCC Unified HMI Engineering (52 Tools)
 - **Screen Management**: Create and delete Unified screens, and list or target screens recursively through nested screen groups (`hmi_list_screens`, `hmi_create_screen`, `hmi_delete_screen`).
 - **Widgets & UI Elements**: Programmatically position labels with HTML typography (`hmi_add_label`), pushbuttons (`hmi_add_button`), tag-bound toggle switches (`hmi_add_toggle_switch`), geometric shapes (`hmi_add_shape`), and process I/O fields (`hmi_add_io_field`). Pass texts as plain Unicode (ä, ö, °); the server wraps and escapes them.
 - **In-place item updates**: `hmi_update_screen_item` changes position, size, colors, `Visible`, `Enabled`, IO-field `OutputFormat`, text alignment, the screen of a screen window, `Text` and `Font` (nested or as `Font.Size`) without deleting the item, and reads each value back.
@@ -131,6 +131,7 @@ flowchart TD
 - **In-Place Script Updates**: Safely update button JavaScript handlers in-place without deleting or disrupting layout coordinates (`hmi_update_button_scripts`).
 - **JSON-Based HMI Engineering**: Export, import, and patch screens, tags, and discrete alarms using versioned `tia-mcp-hmi/1` JSON files (`hmi_export_json`, `hmi_read_export_file`, `hmi_begin_import`, `hmi_upload_import_file`, `hmi_import_json`, `hmi_patch_json`). Remote clients can transfer files through bounded Base64 chunks. Imports are transactional, verified, compiled, and never save the project.
 - **Communication & Text Lists**: Create device-level text lists (`hmi_create_text_list`), export text lists (`hmi_export_text_lists`), and establish HMI-to-PLC communication links (`hmi_create_connection`).
+- **Items without a layer (issue #23)**: `hmi_check_item_layers` lists screen items that have no layer. TIA does not show such items on the panel, and selecting one crashes the V21 screen editor. Openness cannot read layers, so the tool reads the saved project file (`System\PEData.plf`) offline and changes nothing. With `project_path` it needs no TIA Portal; without it, it reads the connected project's last saved state and warns about unsaved changes. The file format is undocumented and was derived from TIA Portal V21 projects.
 - **Compile Diagnostics**: Full Unified runtime compilation diagnostics with item-level error reporting (`hmi_compile`). The HMI is selected by software, device item or device name (`target_name`), or automatically when the project has only one HMI.
 
 HMI JSON exports are organized as `manifest.json`, `screens/`, `tags/`, `alarms/discrete.json`, and optional shared `styles.json`. File hashes are verified by default on import; use `verify_hashes: false` only when intentionally editing exported files without updating their manifest hashes. Imports support a dry run and optional item pruning; patch files support guarded set/bind/delete operations and verification requirements.
@@ -392,7 +393,7 @@ stateDiagram-v2
 
 ---
 
-## Complete Tools Reference Dictionary (153 Tools)
+## Complete Tools Reference Dictionary (154 Tools)
 
 | # | Tool Name | Category | Primary Parameters | Description |
 |:---:|:---|:---:|:---|:---|
@@ -550,6 +551,7 @@ stateDiagram-v2
 | 151 | `tia_get_technology_object_parameters` | Technology Objects | `name`, `filter`, `plc_name` | Parameter names, values and CLR types of one technology object. |
 | 152 | `tia_create_technology_object` | Technology Objects | `type`, `name`, `version`, `plc_name` | Create a technology object (e.g. `PID_Temp` 1.1); fails on a name collision. |
 | 153 | `tia_set_technology_object_parameters` | Technology Objects | `name`, `parameters`, `plc_name` | Validate, write and read back technology-object parameters. |
+| 154 | `hmi_check_item_layers` | HMI Screen | `project_path`, `screen_name` | Find screen items without a layer (issue #23) by reading the saved `System\PEData.plf` offline; changes nothing. |
 
 ---
 
@@ -658,22 +660,27 @@ Run HMI JSON regression checks after building (Debug by default):
 .\scripts\Test-HmiJson.ps1 -TiaProcessId 12345 -TargetName HMI_RT_1 -AllowRollbackTests
 # Also authorize temporary native-library export/retrieval and rollback-only library copy tests:
 .\scripts\Test-HmiJson.ps1 -TiaProcessId 12345 -TargetName HMI_RT_1 -AllowRollbackTests -AllowLibraryTests
+# Also check that imported items get a layer (commits a scratch screen and deletes it again):
+.\scripts\Test-HmiJson.ps1 -TiaProcessId 12345 -TargetName HMI_RT_1 -AllowRollbackTests -AllowLayerTests
 ```
 The live tests clone item types, bindings/converters, and scripts into a temporary screen,
 check container interface values and internal tags, and verify rollback. With
 `-AllowLibraryTests`, they additionally verify native archive export/retrieval,
 inventory/hash/path checks and library copy inside a project rollback transaction.
-They never commit the test transaction or save the project.
+They never commit the test transaction or save the project. `-AllowLayerTests` is the
+exception: TIA assigns layers only at commit, so it imports a scratch screen
+`__JsonLayer_*` twice (a new screen, then new items on it) and deletes it again. It
+does not save the project and compiles the HMI, so use a project copy.
 
 Run the offline checks added with v2.14.0 (after building; none of them connects to TIA Portal or PLCSIM):
 ```powershell
-.\scripts\Test-HmiToolBehaviors.ps1     # HMI tag delete/rename, item updates, text encoding, compile target, runtime settings
+.\scripts\Test-HmiToolBehaviors.ps1     # HMI tag delete/rename, item updates, text encoding, compile target, runtime settings, item layer check
 .\scripts\Test-PlcBlockTools.ps1        # UDT delete/rename, block rename, file_path sources, SCL backup decisions
 .\scripts\Test-PlcMeta.ps1              # OB attributes, block source format, compile state
 .\scripts\Test-TechnologyObjects.ps1    # technology object rules and parameter writes
 .\scripts\Test-Runtime.ps1              # UTF-8 stdio/HTTP transport, SCL encoding, PLCSIM diagnosis
 ```
-They use fakes, reflection on the V21 types and pure helper functions. They do not prove that the
+They use fakes, reflection on the V21 types and pure helper functions. The item layer check (`hmi_check_item_layers`) is tested on synthetic `PEData.plf` files. They do not prove that the
 Openness calls behave as expected in a live TIA Portal.
 
 ### 4. Siemens Openness Whitelist Authorization (One-Time Setup)
@@ -747,7 +754,7 @@ Open or create your Antigravity MCP configuration file at:
 *(Replace `C:\\path\\to\\TIA-MCP-Server\\release` with your actual absolute path using escaped backslashes `\\`)*.
 
 #### B. Tool Schema Registration (Lazy Loading)
-To enable Antigravity to lazy-load all 153 tools on demand, copy the JSON schemas from the repository's `schemas/` folder into your Antigravity MCP directory:
+To enable Antigravity to lazy-load all 154 tools on demand, copy the JSON schemas from the repository's `schemas/` folder into your Antigravity MCP directory:
 ```powershell
 New-Item -ItemType Directory -Path "$env:USERPROFILE\.gemini\antigravity\mcp\tia-portal-v21" -Force
 Copy-Item -Path ".\schemas\*.json" -Destination "$env:USERPROFILE\.gemini\antigravity\mcp\tia-portal-v21\" -Force
@@ -795,7 +802,7 @@ Launch Claude Code and check registered tools:
 claude
 > /mcp
 ```
-All 153 tools (`tia_*`, `hmi_*`, `plcsim_*`, `docs_*`, `plc_online_*`) will appear in the active MCP tools list. You can immediately ask:
+All 154 tools (`tia_*`, `hmi_*`, `plcsim_*`, `docs_*`, `plc_online_*`) will appear in the active MCP tools list. You can immediately ask:
 > *"Inspect the device tree of the active PLC and compile the software."*
 
 ---
@@ -813,7 +820,7 @@ All 153 tools (`tia_*`, `hmi_*`, `plcsim_*`, `docs_*`, `plc_online_*`) will appe
   }
 }
 ```
-Restart Claude Desktop. The hammer icon (🛠️) in the input bar will display all 153 tools.
+Restart Claude Desktop. The hammer icon (🛠️) in the input bar will display all 154 tools.
 
 ---
 
@@ -883,7 +890,7 @@ Options:
   --pid <pid>                            Attach to specific TIA Portal process ID
   --config <path>, -c <path>             Load specific config.json file
   --test                                 Execute rapid TIA Portal connectivity test
-  --export-schemas [dir]                 Export all 153 MCP tool JSON schemas
+  --export-schemas [dir]                 Export all 154 MCP tool JSON schemas
   --render-hmi INPUT --output OUTPUT     Offline PNG/overlay/layout JSON rendering
     [--screen GROUP/NAME] [--language en-US] [--scale 2]
   --register-whitelist                   Register SHA-256 hash in Siemens AllowList
