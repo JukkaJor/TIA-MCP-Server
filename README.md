@@ -248,7 +248,12 @@ runtime compiler verdict. Use runtime validation for final visual sign-off.
 - **Cross references**: `tia_export_cross_references` writes the PLC cross-reference table of blocks and tags as JSONL.
 - **Not possible through Openness V21**: installing GSD/GSDML files (do it in TIA Portal: *Options > Manage general station description files (GSD)*), Siemens Startdrive drives in CAx files, and downloading to devices (deliberately not offered).
 
-### 10. Technology Objects (4 Tools)
+### 10. PLC Tag Editing (5 Tools)
+- **Create, change, delete, move**: `tia_create_plc_tag`, `tia_update_plc_tag` (in-place rename keeps the references in blocks and HMI tags), `tia_delete_plc_tag` (lists cross-references and refuses a used tag by default; `dry_run`), `tia_move_plc_tag` and `tia_apply_plc_tag_batch` (up to 500 operations).
+- **One transaction per call**: if any operation fails, TIA Portal rolls the whole call back. Every written value is read back; `dry_run` on move and batch runs the changes and rolls them back.
+- **Checks first**: tag names are unique in the PLC (compared case-insensitively), the address width must fit an elementary data type, and comments go to the editing language or to named cultures.
+
+### 11. Technology Objects (4 Tools)
 - **List and read**: `tia_list_technology_objects` lists the PLC's *Technology objects* folder with type, version, DB number and folder. `tia_get_technology_object_parameters` reads parameters by their *Name in Openness* with value and CLR type.
 - **Create**: `tia_create_technology_object` creates a technology object such as `PID_Temp`, `PID_Compact` or `PID_3Step` with an explicit version (for example `1.1` for PID_Temp on S7-1200). It fails without changes when a technology object, block or system block already has the name.
 - **Set parameters**: `tia_set_technology_object_parameters` validates every value first, then writes them in order and reads each one back. It does not roll back earlier writes when a later one fails.
@@ -393,7 +398,7 @@ stateDiagram-v2
 
 ---
 
-## Complete Tools Reference Dictionary (154 Tools)
+## Complete Tools Reference Dictionary (159 Tools)
 
 | # | Tool Name | Category | Primary Parameters | Description |
 |:---:|:---|:---:|:---|:---|
@@ -552,6 +557,11 @@ stateDiagram-v2
 | 152 | `tia_create_technology_object` | Technology Objects | `type`, `name`, `version`, `plc_name` | Create a technology object (e.g. `PID_Temp` 1.1); fails on a name collision. |
 | 153 | `tia_set_technology_object_parameters` | Technology Objects | `name`, `parameters`, `plc_name` | Validate, write and read back technology-object parameters. |
 | 154 | `hmi_check_item_layers` | HMI Screen | `project_path`, `screen_name` | Find screen items without a layer (issue #23) by reading the saved `System\PEData.plf` offline; changes nothing. |
+| 155 | `tia_create_plc_tag` | PLC Tags | `table_name`, `tag_name`, `data_type`, `logical_address`, `comment` | Create a PLC tag; never overwrites, checks the address width. |
+| 156 | `tia_update_plc_tag` | PLC Tags | `table_name`, `tag_name`, `new_name`, `data_type`, `logical_address`, `comment` | Rename in place (keeps references) or change type, address, comment and access flags; read back. |
+| 157 | `tia_delete_plc_tag` | PLC Tags | `table_name`, `tag_name`, `on_referenced`, `dry_run` | Delete a tag after listing its cross-references; a used tag is refused by default. |
+| 158 | `tia_move_plc_tag` | PLC Tags | `table_name`, `tag_name`, `target_table_name` | Move a tag to another tag table with all its properties. |
+| 159 | `tia_apply_plc_tag_batch` | PLC Tags | `operations`, `dry_run` | Several tag creates, updates, deletes and moves in one transaction: all or nothing. |
 
 ---
 
@@ -676,6 +686,7 @@ Run the offline checks added with v2.14.0 (after building; none of them connects
 ```powershell
 .\scripts\Test-HmiToolBehaviors.ps1     # HMI tag delete/rename, item updates, text encoding, compile target, runtime settings, item layer check
 .\scripts\Test-PlcBlockTools.ps1        # UDT delete/rename, block rename, file_path sources, SCL backup decisions
+.\scripts\Test-PlcTagTools.ps1          # PLC tag create/update/delete/move/batch: addresses, type widths, names, references, schemas
 .\scripts\Test-PlcMeta.ps1              # OB attributes, block source format, compile state
 .\scripts\Test-TechnologyObjects.ps1    # technology object rules and parameter writes
 .\scripts\Test-Runtime.ps1              # UTF-8 stdio/HTTP transport, SCL encoding, PLCSIM diagnosis
@@ -913,6 +924,11 @@ This repository includes 3 turnkey agent skills located in `.agents/skills/`:
 ---
 
 ## Version History & Bug Fixes
+
+### [Unreleased]
+* Added PLC tag editing: `tia_create_plc_tag`, `tia_update_plc_tag` (in-place rename through `PlcTag.Name`, data type, address, comment, access flags), `tia_delete_plc_tag` (cross-reference check, `on_referenced`, `dry_run`), `tia_move_plc_tag` and `tia_apply_plc_tag_batch`. Each call runs in one Openness transaction and is rolled back when an operation fails; every written value is read back.
+* Fixed `tia_get_tags` and `tia_get_plc_tag_info` returning every tag comment empty: the comment is now read from the multilingual text (editing language, then reference language). `tia_get_plc_tag_info` also returns `Comments` by culture and the access flags.
+* Tested against TIA Portal V21 on a copy of an S7-1200 project: create, collision, address warning, update and rename (the using SCL block recompiled without errors), delete refused for a used tag, forced delete ("Tag not defined" on compile), move of used tags (blocks stayed consistent), batch commit and batch rollback. Moving a tag used in LAD/FBD or by HMI tags was not tested.
 
 ### [v2.15.0] - 2026-12-18
 * SIMATIC SD (`.s7dcl`, with `.s7res` for multilingual texts) is the default block and type format. `tia_get_block_code` and `tia_get_plc_type` return SD with `format: "auto"` and fall back to generated source, then SimaticML (STL and GRAPH blocks); `format` `"simatic_sd"`, `"source"` or `"xml"` returns only that format, and `include_xml: true` adds SimaticML in `XmlContent`.

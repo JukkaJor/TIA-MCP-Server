@@ -1,5 +1,5 @@
 # Siemens TIA Portal V21 Openness MCP Server
-## Complete Tools Reference Dictionary (154 Tools)
+## Complete Tools Reference Dictionary (159 Tools)
 
 **Protocol Specification:** Model Context Protocol (MCP) JSON-RPC 2.0  
 **Transport Binding:** HTTP (`POST /mcp`), SSE (`GET /sse`), stdio  
@@ -24,6 +24,7 @@
 | **10** | [Online PLC Values](#category-10-online-plc-values-6-tools) | 6 | `plc_online_connect`, `plc_online_get_status`, `plc_online_disconnect`, `plc_online_list_datablocks`, `plc_online_browse`, `plc_online_read_tags` |
 | **11** | [Hardware Configuration, Networks & Project Backup](#category-11-hardware-configuration-networks--project-backup-19-tools) | 19 | `tia_find_module_types`, `tia_create_device`, `tia_list_plug_locations`, `tia_plug_module`, `tia_delete_hardware`, `tia_rename_hardware`, `tia_get_io_addresses`, `tia_list_network`, `tia_create_subnet`, `tia_connect_to_subnet`, `tia_create_io_system`, `tia_connect_to_io_system`, `tia_set_network_node`, `tia_export_aml`, `tia_import_aml`, `tia_export_project_files`, `tia_archive_project`, `tia_retrieve_project`, `tia_export_cross_references` |
 | **12** | [Technology Objects](#category-12-technology-objects-4-tools) | 4 | `tia_list_technology_objects`, `tia_get_technology_object_parameters`, `tia_create_technology_object`, `tia_set_technology_object_parameters` |
+| **13** | [PLC Tag Editing](#category-13-plc-tag-editing-5-tools) | 5 | `tia_create_plc_tag`, `tia_update_plc_tag`, `tia_delete_plc_tag`, `tia_move_plc_tag`, `tia_apply_plc_tag_batch` |
 
 ## MCP Documentation Resources
 
@@ -1219,7 +1220,9 @@ The bundled Openness assemblies cover authoring APIs, not the complete WinCC Uni
 ---
 
 ### 50. `tia_get_tags`
-- **Description:** Read PLC tags (%I, %Q, %M addresses, data types, comments) from a PLC tag table.
+- **Description:** Read PLC tags (%I, %Q, %M addresses, data types, comments) from a PLC tag table. `Comment` is the
+  text in the project's editing language, else its reference language, else the first non-empty language (before this
+  fix every comment came back empty). Changing tags: Category 13.
 - **Parameters:**
   | Parameter | Type | Required | Default | Description |
   | :--- | :---: | :---: | :---: | :--- |
@@ -1999,7 +2002,8 @@ only when one PLC is present. HMI structure tools require
 
 * `tia_get_plc_tag_info`: Required `tag_name` and `table_name`; optional exact
   `plc_name` and `group_path`. Returns supported tag type, logical address,
-  comment, and resolved PLC/table/group identity.
+  comment (editing language) and `Comments` by culture, the `ExternalAccessible`/`ExternalVisible`/`ExternalWritable`
+  flags, and resolved PLC/table/group identity.
 * `tia_read_user_constant`: Required `constant_name`; optional exact
   `plc_name`, `table_name`, and `group_path`. A table may be omitted only when
   the name resolves uniquely in the selected PLC/group scope.
@@ -2456,3 +2460,79 @@ been run against a live TIA Portal.
   ```
   Check the parameter names with `tia_get_technology_object_parameters` first; the names in this example are not
   verified for PID_Temp V1.1.
+
+---
+
+## Category 13: PLC Tag Editing (5 Tools)
+
+Create, change, delete and move PLC tags in tag tables. Common rules:
+
+* `table_name` (exact) and `tag_name` (exact, case-sensitive) are required; `group_path` selects a table inside a
+  tag-table group (omit or `""` for the root group); `plc_name` is needed when the project has several PLCs.
+* Tag names are unique in the whole PLC: a new name must not be used by any tag, user constant or system constant in
+  any tag table (compared case-insensitively). Existing tags are never overwritten.
+* `logical_address` is a bit (`%I1.5`, `%M10.0`) or byte/word/dword/lword address (`%IB2`, `%QW64`, `%MD100`,
+  `%ML8`); the `%` may be omitted and the letters are upper-cased. German mnemonics (`%E`, `%A`) are accepted.
+  For elementary types the width is checked first (Bool needs a bit address, Int a word, Real a dword...), because
+  TIA Portal itself accepts e.g. a Bool at `%MW210` and only marks it in the tag table. A warning names other tags at
+  the same address.
+* `comment` is a string for the project's editing language, or an object of culture name to text, e.g.
+  `{"de-DE": "Motorschutz", "en-US": "Motor protection"}`. Only the project's active languages can be written.
+* `external_accessible`, `external_visible`, `external_writable` set the *Accessible / Visible / Writable from HMI/OPC UA/Web API*
+  flags. TIA Portal clears visible and writable when accessible is cleared; the read-back shows the result.
+* Every call runs in one Openness transaction (`ExclusiveAccess` + `Transaction`). When any operation fails, nothing is
+  committed and TIA Portal rolls the project back; after commit or rollback the touched tags are read again and a
+  `Verification ...` warning reports any difference. Each operation returns `Before` and `After` snapshots (name, type,
+  address, `Comment`, `Comments` by culture, access flags, table and group).
+* Result: `Success`, `Status` (`applied`, `dry_run`, `invalid_input`, `not_found`, `collision`, `referenced`,
+  `references_unknown`, `verification_failed`, `api_failure`), `Committed`, `Message`, `Operations[]` and `Warnings`.
+
+### `tia_create_plc_tag`
+- **Parameters:** `table_name`, `tag_name`, `data_type`, `logical_address` (required); `comment`, `external_accessible`,
+  `external_visible`, `external_writable`, `group_path`, `plc_name`.
+- **Sample:** `{"table_name": "Default tag table", "tag_name": "M1_Overload", "data_type": "Bool", "logical_address": "%I1.4", "comment": "Motor M1 overload relay"}`
+
+### `tia_update_plc_tag`
+- Changes only the values given: `new_name` (renames in place through `PlcTag.Name`), `data_type`, `logical_address`,
+  `comment`, `external_*`. A rename keeps the references in blocks and HMI tags: TIA marks the using blocks
+  inconsistent and the next `tia_compile` recompiles them with the new name. When only `data_type` or only
+  `logical_address` is given, the width check uses the other value from the tag; give both to change e.g. a Bool at
+  `%M210.0` into an Int at `%MW210`.
+- **Sample:** `{"table_name": "Default tag table", "tag_name": "Input_I16_1", "new_name": "DI_Spare_I16_1", "comment": "Spare"}`
+
+### `tia_delete_plc_tag`
+- **Parameters:** `table_name`, `tag_name` (required); `on_referenced` (`fail` default, `ignore`), `dry_run` (default
+  `false`), `group_path`, `plc_name`.
+- Lists the tag's "used by" cross-references (`References`: object path, type, location such as
+  `@FB_Alarms ▶ Ln: 17 Cl: 22`, access) through TIA's `CrossReferenceService` and refuses a used tag
+  (`referenced`) or one whose references cannot be read (`references_unknown`) unless `on_referenced` is `ignore`.
+  A deleted tag that is still used makes the using blocks fail to compile ("Tag ... not defined"); to give a used tag
+  a new name use `tia_update_plc_tag` instead. `dry_run` reports the tag and its references and changes nothing.
+
+### `tia_move_plc_tag`
+- **Parameters:** `table_name`, `tag_name`, `target_table_name` (required); `target_group_path`, `on_referenced`
+  (`ignore` default, `fail`), `dry_run`, `group_path`, `plc_name`.
+- Openness has no move: inside one transaction the tag is deleted and created again in the target table with the same
+  name, data type, address, comments in every language and access flags. Blocks that use it find it again by name;
+  in a TIA Portal V21 test the using SCL block stayed consistent and the compile had nothing to do. The references
+  are listed; `on_referenced: "fail"` refuses to move a used tag. `dry_run` runs the move and rolls it back.
+
+### `tia_apply_plc_tag_batch`
+- **Parameters:** `operations` (required, 1-500 objects), `dry_run`, `plc_name`.
+- Each operation has `action` (`create`, `update`, `delete`, `move`), `table_name`, `tag_name` and the fields of the
+  single-tag tool for that action (`group_path`, `new_name`, `data_type`, `logical_address`, `comment`, `external_*`,
+  `target_table_name`, `target_group_path`, `on_referenced`). All operations are checked first, then applied in order
+  in one transaction, so a later operation sees the earlier ones (e.g. rename `A` to `B`, then create a new `A`).
+  When one fails, its index and reason are reported, the rest are `not_run`, and the whole batch is rolled back.
+  `dry_run` runs the whole batch in TIA Portal and rolls it back.
+- **Sample:**
+  ```json
+  {
+    "operations": [
+      { "action": "update", "table_name": "Default tag table", "tag_name": "Alarm_1", "new_name": "M1_Overload", "comment": "Motor M1 overload relay" },
+      { "action": "update", "table_name": "Default tag table", "tag_name": "Alarm_2", "new_name": "DI_Spare_I1_5" },
+      { "action": "create", "table_name": "IO", "tag_name": "DI_Spare_I16_0", "data_type": "Bool", "logical_address": "%I16.0" },
+      { "action": "move", "table_name": "Default tag table", "tag_name": "Start_Button", "target_table_name": "IO" }
+    ]
+  }
+  ```

@@ -146,7 +146,7 @@ The `tia-portal-openness` skill instructs AI agents on standard operating proced
 
 ---
 
-## 4. Complete Tool Reference (154 Tools)
+## 4. Complete Tool Reference (159 Tools)
 
 ---
 
@@ -877,6 +877,14 @@ project here. Use the per-case plans:
 5. `tia_import_scl_block` with a cyclic interrupt OB that calls `"PID_Temp_1"(...)`.
 6. `tia_compile`.
 
+### Category 13: PLC Tag Editing (5 Tools)
+- `tia_create_plc_tag`: tag with data type, address (`%I1.5`, `%QW64`...), comment and HMI/OPC UA access flags; never overwrites a name used by any tag or constant in the PLC.
+- `tia_update_plc_tag`: in-place rename (`new_name`, keeps references), data type, address, comment, access flags; only given values change and each is read back.
+- `tia_delete_plc_tag`: lists cross-references first and refuses a used tag unless `on_referenced: "ignore"`; `dry_run`.
+- `tia_move_plc_tag`: moves a tag to another table (delete + create with the same properties in one transaction).
+- `tia_apply_plc_tag_batch`: up to 500 create/update/delete/move operations in one transaction, all or nothing; `dry_run` rolls back.
+- To replace a used tag by a tag with another name, rename it (`tia_update_plc_tag`) instead of deleting and creating it: a deleted tag leaves its users with "Tag not defined". See `tia://docs/tools-reference`, Category 13.
+
 ---
 
 ## 5. Skills Overview
@@ -900,7 +908,7 @@ project here. Use the per-case plans:
 | Test Item | Verification Procedure | Expected Result | Status |
 | :--- | :--- | :--- | :---: |
 | **Server Startup** | `.\TiaOpennessMcp.exe` | Loads `config.json`, starts HTTP on port 5001 | **PASSED** |
-| **Health Check** | `GET http://localhost:5001/status` | Returns connection state, PID, and the registered tool count (154 in v2.15.0). | **Runtime check pending** |
+| **Health Check** | `GET http://localhost:5001/status` | Returns connection state, PID, and the registered tool count (159 since the PLC tag tools). | **Runtime check pending** |
 | **Tool Registry** | `POST /mcp` with `tools/list` | Lists all 154 registered tool definitions in v2.15.0. | **Runtime check pending** |
 | **PLCSIM Live Connect** | `plcsim_connect` on `PLC_1` | Attaches to virtual S7-1500 controller, caches tags | **PASSED** |
 | **Live Tag I/O** | `plcsim_read_tag` & `write_tag` | Reads/writes DB variables with zero COM overhead | **PASSED** |

@@ -2573,6 +2573,7 @@ namespace TiaOpennessMcp.Tools
             RegisterHmiTagTools();
             RegisterHmiRuntimeTools();
             RegisterPlcBlockTools();
+            RegisterPlcTagTools();
             RegisterPlcMetaTools();
             RegisterTechnologyObjectTools();
         }

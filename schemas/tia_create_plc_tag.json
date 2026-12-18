@@ -1,0 +1,69 @@
+{
+  "name": "tia_create_plc_tag",
+  "description": "Create one PLC tag in an exact tag table with data type, logical address, optional comment and HMI/OPC UA access flags. Never overwrites: fails when any tag or constant in the PLC already has the name (case-insensitive). Warns when another tag uses the same address. Runs in one TIA Portal transaction: if anything fails nothing is changed. Every written value is read back.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "table_name": {
+        "type": "string",
+        "description": "Exact name of the tag table that holds the tag."
+      },
+      "group_path": {
+        "type": "string",
+        "description": "Exact tag-table-group path of the table, e.g. \u0027IO/Inputs\u0027; omit or \u0022\u0022 for the root group."
+      },
+      "plc_name": {
+        "type": "string",
+        "description": "Exact PLC software name; required when the project has multiple PLCs."
+      },
+      "tag_name": {
+        "type": "string",
+        "description": "Name of the new tag."
+      },
+      "data_type": {
+        "type": "string",
+        "description": "Data type, e.g. Bool, Int, Word, Real or a PLC data type name."
+      },
+      "logical_address": {
+        "type": "string",
+        "description": "Address such as %I1.5, %Q0.0, %M10.0, %IW64 or %MD100; the \u0027%\u0027 may be omitted."
+      },
+      "comment": {
+        "anyOf": [
+          {
+            "type": "string",
+            "description": ""
+          },
+          {
+            "type": "object",
+            "description": "",
+            "additionalProperties": {
+              "type": "string",
+              "description": ""
+            }
+          }
+        ],
+        "description": "Comment: a string for the project\u0027s editing language, or an object of culture name to text, e.g. {\u0022de-DE\u0022:\u0022Motorschutz\u0022,\u0022en-US\u0022:\u0022Motor protection\u0022}."
+      },
+      "external_accessible": {
+        "type": "boolean",
+        "description": "Accessible from HMI/OPC UA/Web API."
+      },
+      "external_visible": {
+        "type": "boolean",
+        "description": "Visible in HMI engineering."
+      },
+      "external_writable": {
+        "type": "boolean",
+        "description": "Writable from HMI/OPC UA/Web API."
+      }
+    },
+    "required": [
+      "table_name",
+      "tag_name",
+      "data_type",
+      "logical_address"
+    ],
+    "additionalProperties": false
+  }
+}

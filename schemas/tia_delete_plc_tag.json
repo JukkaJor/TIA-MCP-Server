@@ -1,0 +1,44 @@
+{
+  "name": "tia_delete_plc_tag",
+  "description": "Delete one PLC tag by exact name from an exact tag table. Lists the tag\u0027s cross-references (blocks, HMI tags) first and by default refuses to delete a tag that is used; to give a used tag a new name use tia_update_plc_tag instead, which keeps the references. dry_run reports the tag and its references without deleting.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "table_name": {
+        "type": "string",
+        "description": "Exact name of the tag table that holds the tag."
+      },
+      "group_path": {
+        "type": "string",
+        "description": "Exact tag-table-group path of the table, e.g. \u0027IO/Inputs\u0027; omit or \u0022\u0022 for the root group."
+      },
+      "plc_name": {
+        "type": "string",
+        "description": "Exact PLC software name; required when the project has multiple PLCs."
+      },
+      "tag_name": {
+        "type": "string",
+        "description": "Exact (case-sensitive) name of the tag."
+      },
+      "on_referenced": {
+        "type": "string",
+        "description": "What to do when the tag is used (has cross-references) or its use cannot be read: \u0027fail\u0027 refuses, \u0027ignore\u0027 does the delete anyway. Default \u0027fail\u0027.",
+        "enum": [
+          "fail",
+          "ignore"
+        ],
+        "default": "fail"
+      },
+      "dry_run": {
+        "type": "boolean",
+        "description": "Only report the tag and its references; delete nothing.",
+        "default": false
+      }
+    },
+    "required": [
+      "table_name",
+      "tag_name"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -36,13 +36,18 @@ namespace TiaOpennessMcp.Tia
                     $"PLC tag '{tagName}' is ambiguous in tag table '{tableName}'.");
 
             var tag = matches[0];
+            var comments = ReadMultilingualTexts(tag.Comment);
             return new PlcTagInfoMetadata
             {
                 PlcName = plc.Name,
                 Name = tag.Name,
                 DataType = tag.DataTypeName,
                 LogicalAddress = tag.LogicalAddress,
-                Comment = GetSafeAttribute(tag, "Comment"),
+                Comment = PickProjectComment(comments),
+                Comments = comments,
+                ExternalAccessible = tag.ExternalAccessible,
+                ExternalVisible = tag.ExternalVisible,
+                ExternalWritable = tag.ExternalWritable,
                 TableName = tableLocation.Table.Name,
                 GroupPath = tableLocation.GroupPath,
                 MetadataNotReturned = new List<string> { "stableId", "revision" }
@@ -191,6 +196,10 @@ namespace TiaOpennessMcp.Tia
         public string DataType { get; set; } = "";
         public string LogicalAddress { get; set; } = "";
         public string Comment { get; set; } = "";
+        public Dictionary<string, string> Comments { get; set; } = new Dictionary<string, string>();
+        public bool ExternalAccessible { get; set; }
+        public bool ExternalVisible { get; set; }
+        public bool ExternalWritable { get; set; }
         public string TableName { get; set; } = "";
         public string GroupPath { get; set; } = "";
         public List<string> MetadataNotReturned { get; set; } = new List<string>();

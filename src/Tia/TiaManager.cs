@@ -1361,7 +1361,7 @@ namespace TiaOpennessMcp.Tia
                         Name = tag.Name,
                         DataType = tag.DataTypeName,
                         LogicalAddress = tag.LogicalAddress,
-                        Comment = GetSafeAttribute(tag, "Comment"),
+                        Comment = ReadPlcTagComment(tag),
                         TableName = tbl.Name
                     });
                 }

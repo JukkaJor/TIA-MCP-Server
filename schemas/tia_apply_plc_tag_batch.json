@@ -1,0 +1,116 @@
+{
+  "name": "tia_apply_plc_tag_batch",
+  "description": "Apply several PLC tag changes (create, update, delete, move) in order in one TIA Portal transaction: all or nothing. Each operation takes the same fields as the single-tag tool for its action; later operations see the effect of earlier ones. dry_run runs the whole batch and rolls it back.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "plc_name": {
+        "type": "string",
+        "description": "Exact PLC software name; required when the project has multiple PLCs."
+      },
+      "operations": {
+        "type": "array",
+        "description": "Operations in the order they are applied (at most 500).",
+        "items": {
+          "type": "object",
+          "description": "",
+          "properties": {
+            "action": {
+              "type": "string",
+              "description": "create, update, delete or move.",
+              "enum": [
+                "create",
+                "update",
+                "delete",
+                "move"
+              ]
+            },
+            "tag_name": {
+              "type": "string",
+              "description": "Tag name (exact for update, delete and move)."
+            },
+            "new_name": {
+              "type": "string",
+              "description": "update: new name."
+            },
+            "data_type": {
+              "type": "string",
+              "description": "create (required) and update."
+            },
+            "logical_address": {
+              "type": "string",
+              "description": "create (required) and update."
+            },
+            "target_table_name": {
+              "type": "string",
+              "description": "move: target tag table."
+            },
+            "target_group_path": {
+              "type": "string",
+              "description": "move: group path of the target table."
+            },
+            "on_referenced": {
+              "type": "string",
+              "description": "delete: \u0027fail\u0027 (default) or \u0027ignore\u0027; move: \u0027ignore\u0027 (default) or \u0027fail\u0027.",
+              "enum": [
+                "fail",
+                "ignore"
+              ]
+            },
+            "table_name": {
+              "type": "string",
+              "description": "Exact name of the tag table that holds the tag."
+            },
+            "group_path": {
+              "type": "string",
+              "description": "Exact tag-table-group path of the table, e.g. \u0027IO/Inputs\u0027; omit or \u0022\u0022 for the root group."
+            },
+            "comment": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": ""
+                },
+                {
+                  "type": "object",
+                  "description": "",
+                  "additionalProperties": {
+                    "type": "string",
+                    "description": ""
+                  }
+                }
+              ],
+              "description": "Comment: a string for the project\u0027s editing language, or an object of culture name to text, e.g. {\u0022de-DE\u0022:\u0022Motorschutz\u0022,\u0022en-US\u0022:\u0022Motor protection\u0022}."
+            },
+            "external_accessible": {
+              "type": "boolean",
+              "description": "Accessible from HMI/OPC UA/Web API."
+            },
+            "external_visible": {
+              "type": "boolean",
+              "description": "Visible in HMI engineering."
+            },
+            "external_writable": {
+              "type": "boolean",
+              "description": "Writable from HMI/OPC UA/Web API."
+            }
+          },
+          "required": [
+            "action",
+            "table_name",
+            "tag_name"
+          ]
+        }
+      },
+      "dry_run": {
+        "type": "boolean",
+        "description": "Run every operation in TIA Portal and roll the transaction back.",
+        "default": false
+      }
+    },
+    "required": [
+      "operations"
+    ],
+    "additionalProperties": false
+  }
+}

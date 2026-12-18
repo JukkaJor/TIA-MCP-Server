@@ -1,0 +1,53 @@
+{
+  "name": "tia_move_plc_tag",
+  "description": "Move one PLC tag to another tag table. Openness has no move, so the tag is deleted and created again in the target table with the same name, data type, address, comments and access flags in one transaction; blocks that use it keep working (they find it by name). The tag\u0027s references are listed; on_referenced \u0027fail\u0027 refuses to move a used tag. Runs in one TIA Portal transaction: if anything fails nothing is changed. Every written value is read back. dry_run checks the move in TIA Portal and rolls it back.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "table_name": {
+        "type": "string",
+        "description": "Exact name of the tag table that holds the tag."
+      },
+      "group_path": {
+        "type": "string",
+        "description": "Exact tag-table-group path of the table, e.g. \u0027IO/Inputs\u0027; omit or \u0022\u0022 for the root group."
+      },
+      "plc_name": {
+        "type": "string",
+        "description": "Exact PLC software name; required when the project has multiple PLCs."
+      },
+      "tag_name": {
+        "type": "string",
+        "description": "Exact (case-sensitive) name of the tag."
+      },
+      "target_table_name": {
+        "type": "string",
+        "description": "Exact name of the tag table to move the tag to."
+      },
+      "target_group_path": {
+        "type": "string",
+        "description": "Exact tag-table-group path of the target table; omit or \u0022\u0022 for the root group."
+      },
+      "on_referenced": {
+        "type": "string",
+        "description": "What to do when the tag is used (has cross-references) or its use cannot be read: \u0027fail\u0027 refuses, \u0027ignore\u0027 does the move anyway. Default \u0027ignore\u0027.",
+        "enum": [
+          "fail",
+          "ignore"
+        ],
+        "default": "ignore"
+      },
+      "dry_run": {
+        "type": "boolean",
+        "description": "Check the move and roll it back.",
+        "default": false
+      }
+    },
+    "required": [
+      "table_name",
+      "tag_name",
+      "target_table_name"
+    ],
+    "additionalProperties": false
+  }
+}

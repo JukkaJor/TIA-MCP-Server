@@ -46,7 +46,7 @@ try {
         foreach ($property in $exported.parameters.properties.PSObject.Properties) {
             if ($property.Value.type -ne 'array') { continue }
             $arrayCount++
-            $expectedType = if ($property.Name -in @('ranges', 'entries', 'parameters')) { 'object' } else { 'string' }
+            $expectedType = if ($property.Name -in @('ranges', 'entries', 'parameters', 'operations')) { 'object' } else { 'string' }
             if ($property.Value.items.type -ne $expectedType) {
                 throw "$($exported.name).$($property.Name) must have $expectedType items."
             }
@@ -145,6 +145,11 @@ try {
         hmi_create_navigation_button = @('target_name', 'screen_name', 'item_name', 'text', 'destination_screen', 'left', 'top', 'width', 'height', 'on_conflict')
         tia_create_plc_tag_table = @('table_name')
         tia_create_tagtable_group = @('group_name')
+        tia_create_plc_tag = @('table_name', 'tag_name', 'data_type', 'logical_address')
+        tia_update_plc_tag = @('table_name', 'tag_name')
+        tia_delete_plc_tag = @('table_name', 'tag_name')
+        tia_move_plc_tag = @('table_name', 'tag_name', 'target_table_name')
+        tia_apply_plc_tag_batch = @('operations')
         tia_create_user_constant = @('table_name', 'constant_name', 'data_type', 'value')
         tia_update_user_constant = @('table_name', 'constant_name', 'value')
         tia_create_project = @('destination_location', 'project_name')
